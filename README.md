@@ -25,6 +25,39 @@ In the output, you'll find options to open the app in a
 
 You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
 
+## Connexion au backend local
+
+Pour utiliser l'application sur un téléphone, connectez le téléphone et le PC au même réseau Wi-Fi. Depuis le dossier du backend, lancez Django avec `python manage.py runserver 0.0.0.0:8000`. Copiez `.env.example` vers `.env`, puis remplacez `<IP_LOCALE_DU_PC>` dans `EXPO_PUBLIC_API_URL` par l'adresse IPv4 Wi-Fi du PC, en conservant le port `8000`. Ajoutez cette même adresse à `ALLOWED_HOSTS` dans la configuration locale de Django. Après un changement d'adresse ou de configuration, redémarrez Django et Expo. Le mobile utilise uniquement cette API locale, jamais l'API de production.
+
+Pour demander un code avant d'afficher le solde sur l'accueil, définissez `EXPO_PUBLIC_BALANCE_PIN` dans `.env` avec exactement 4 chiffres, puis redémarrez Expo. La vérification se fait uniquement dans l'application et aucun PIN n'est envoyé au backend. Attention : toute variable `EXPO_PUBLIC_` est incluse dans le code client; ce contrôle masque le solde dans l'interface mais n'est pas une protection de sécurité contre une personne pouvant inspecter l'application ou son API.
+
+## Notifications push
+
+Les notifications de création de transaction passent par Expo Push Service. Le client enregistre son Expo Push Token après autorisation dans **Paramètres** ; le backend le relie à l’utilisateur JWT et envoie l’alerte après la validation de la transaction.
+
+Les notifications distantes doivent être testées sur un appareil physique avec un development build. Expo Go ne prend plus en charge les push distantes sur Android depuis le SDK 53.
+
+1. Configurer les credentials Android FCM et iOS APNs du projet avec EAS :
+
+   ```bash
+   eas credentials
+   ```
+
+2. Créer et installer le development build correspondant à la plateforme :
+
+   ```bash
+   eas build --profile development --platform android
+   eas build --profile development --platform ios
+   ```
+
+3. Démarrer Metro pour le development build :
+
+   ```bash
+   npx expo start --dev-client
+   ```
+
+Le backend utilise `POST /api/reservations/push-tokens/` pour enregistrer un appareil et `DELETE` sur la même route pour le désinscrire. Le push est émis lors de `POST /api/reservations/transactions/`. L’environnement backend peut définir `EXPO_ACCESS_TOKEN` pour authentifier les requêtes à Expo Push Service ; cette variable est facultative.
+
 ## Get a fresh project
 
 When you're ready, run:

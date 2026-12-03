@@ -4,14 +4,15 @@ import {
   ActivityIndicator,
   Alert,
   Pressable,
-  ScrollView,
   Text,
   TextInput,
   View,
 } from "react-native";
 
 import api from "@/api";
+import { appToast, getApiErrorMessage } from "@/components/toast";
 import { useAuth } from "@/context/auth-context";
+import { FormScrollView } from "@/components/form-scroll-view";
 
 type Transaction = {
   id: string;
@@ -19,6 +20,8 @@ type Transaction = {
   detail: string;
   created_at: string;
   transaction_type: "ajout" | "depense";
+  devise: string;
+  devise_label: string;
 };
 
 function formatDate(value: string) {
@@ -37,7 +40,7 @@ function formatDate(value: string) {
 export default function TransactionDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const transactionId = Array.isArray(id) ? id[0] : id;
-  const { accessToken } = useAuth();
+  const { accessToken, isRestoringSession } = useAuth();
   const [transaction, setTransaction] = useState<Transaction | null>(null);
   const [amount, setAmount] = useState("");
   const [detail, setDetail] = useState("");
@@ -79,7 +82,9 @@ export default function TransactionDetailScreen() {
 
   const updateTransaction = async () => {
     if (!accessToken || !transactionId || !amount.trim() || !detail.trim()) {
-      setError("Le montant et le détail sont obligatoires.");
+      const message = "Le montant et le détail sont obligatoires.";
+      setError(message);
+      appToast.warning({ title: "Formulaire incomplet", message });
       return;
     }
 
@@ -95,8 +100,14 @@ export default function TransactionDetailScreen() {
       setAmount(response.data.amount);
       setDetail(response.data.detail);
       setTransactionType(response.data.transaction_type);
-    } catch {
-      setError("Impossible de modifier la transaction.");
+      appToast.success({ title: "Transaction modifiée" });
+    } catch (requestError) {
+      const message = getApiErrorMessage(
+        requestError,
+        "Impossible de modifier la transaction.",
+      );
+      setError(message);
+      appToast.error({ title: "Modification impossible", message });
     } finally {
       setIsSaving(false);
     }
@@ -118,9 +129,15 @@ export default function TransactionDetailScreen() {
             await api.delete(`reservations/transactions/${transactionId}/`, {
               headers: { Authorization: `Bearer ${accessToken}` },
             });
+            appToast.success({ title: "Transaction supprimée" });
             router.back();
-          } catch {
-            setError("Impossible de supprimer la transaction.");
+          } catch (requestError) {
+            const message = getApiErrorMessage(
+              requestError,
+              "Impossible de supprimer la transaction.",
+            );
+            setError(message);
+            appToast.error({ title: "Suppression impossible", message });
           } finally {
             setIsDeleting(false);
           }
@@ -129,6 +146,7 @@ export default function TransactionDetailScreen() {
     ]);
   };
 
+  if (isRestoringSession) return null;
   if (!accessToken) {
     return <Redirect href="/login" />;
   }
@@ -149,9 +167,9 @@ export default function TransactionDetailScreen() {
         </Text>
         <Pressable
           className="mt-5 rounded-xl bg-slate-800 px-4 py-3"
-          onPress={() => router.back()}
+          onPress={() => router.push("../CreateTransactionScreen")}
         >
-          <Text className="font-semibold text-white">Retour</Text>
+          <Text className="font-semibold text-white"> Retour</Text>
         </Pressable>
       </View>
     );
@@ -160,9 +178,9 @@ export default function TransactionDetailScreen() {
   const isIncome = transactionType === "ajout";
 
   return (
-    <ScrollView
+    <FormScrollView
       className="flex-1 bg-slate-950"
-      contentContainerClassName="gap-5 px-5 pb-12 pt-14"
+      contentContainerClassName="gap-5 px-5 pb-12 pt-4"
     >
       <View className="flex-row items-center justify-between">
         <Pressable
@@ -188,7 +206,9 @@ export default function TransactionDetailScreen() {
         <Text className="text-sm font-medium uppercase tracking-widest text-white/75">
           {isIncome ? "Ajout" : "Dépense"}
         </Text>
-        <Text className="mt-2 text-4xl font-bold text-white">{amount} €</Text>
+        <Text className="mt-2 text-4xl font-bold text-white">
+          {amount} {transaction.devise}
+        </Text>
         <Text className="mt-2 text-base text-white/80">
           {formatDate(transaction.created_at)}
         </Text>
@@ -243,6 +263,6 @@ export default function TransactionDetailScreen() {
           )}
         </Pressable>
       </View>
-    </ScrollView>
+    </FormScrollView>
   );
 }

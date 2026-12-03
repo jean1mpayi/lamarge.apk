@@ -1,15 +1,34 @@
-import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
+import { MessageCircle, Ticket } from "lucide-react-native";
+import {
+  ActivityIndicator,
+  Linking,
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
 
 import api from "@/api";
+import { appToast, getApiErrorMessage } from "@/components/toast";
 import { useAuth } from "@/context/auth-context";
+import { packLabel, usePacks } from "@/packs";
+import { formatPhoneNumber, useCountries, whatsappUrl } from "@/phone";
+import {
+  reservationTypeLabel,
+  useReservationTypes,
+} from "@/reservation-types";
 
 type Reservation = {
   id: string;
   name: string;
   domain: string;
+  reservation_type?: string | null;
   amount: string;
+  devise: string;
+  devise_label: string;
   pack: string;
   payment_method: string;
   phone_number: string;
@@ -29,17 +48,13 @@ const statusOptions = [
   { label: "Annulé", value: "annulé" },
 ];
 
-const packLabels: Record<string, string> = {
-  standard: "Standard",
-  premium: "Premium",
-  tournage_externe: "Tournage externe",
-  publiction_externe: "Publication externe",
-};
-
 export default function ReservationDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const reservationId = Array.isArray(id) ? id[0] : id;
-  const { accessToken } = useAuth();
+  const { accessToken, isRestoringSession } = useAuth();
+  const packs = usePacks();
+  const typeOptions = useReservationTypes();
+  const countries = useCountries();
   const [reservation, setReservation] = useState<Reservation | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isStatusOpen, setIsStatusOpen] = useState(false);
@@ -50,9 +65,12 @@ export default function ReservationDetailScreen() {
     if (!accessToken || !reservationId) return;
 
     try {
-      const response = await api.get<Reservation>(`reservations/${reservationId}/`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
+      const response = await api.get<Reservation>(
+        `reservations/${reservationId}/`,
+        {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        },
+      );
       setReservation(response.data);
     } catch {
       setError("Impossible de charger cette réservation.");
@@ -78,13 +96,20 @@ export default function ReservationDetailScreen() {
       );
       setReservation(response.data);
       setIsStatusOpen(false);
-    } catch {
-      setError("Le statut n’a pas pu être mis à jour.");
+      appToast.success({ title: "Statut mis à jour" });
+    } catch (requestError) {
+      const message = getApiErrorMessage(
+        requestError,
+        "Le statut n’a pas pu être mis à jour.",
+      );
+      setError(message);
+      appToast.error({ title: "Mise à jour impossible", message });
     } finally {
       setIsUpdatingStatus(false);
     }
   };
 
+  if (isRestoringSession) return null;
   if (!accessToken) return <Redirect href="/login" />;
 
   if (isLoading) {
@@ -98,21 +123,51 @@ export default function ReservationDetailScreen() {
   if (!reservation) {
     return (
       <View className="flex-1 items-center justify-center bg-slate-950 px-6">
-        <Text className="text-center text-slate-300">{error ?? "Réservation introuvable."}</Text>
-        <Pressable className="mt-5 rounded-xl bg-slate-800 px-4 py-3" onPress={() => router.back()}>
+        <Text className="text-center text-slate-300">
+          {error ?? "Réservation introuvable."}
+        </Text>
+        <Pressable
+          className="mt-5 rounded-xl bg-slate-800 px-4 py-3"
+          onPress={() => router.back()}
+        >
           <Text className="font-semibold text-white">Retour</Text>
         </Pressable>
       </View>
     );
   }
 
-  const statusLabel = statusOptions.find((option) => option.value === reservation.status)?.label ?? reservation.status;
+  const statusLabel =
+    statusOptions.find((option) => option.value === reservation.status)
+      ?.label ?? reservation.status;
+  const typeLabel = reservationTypeLabel(
+    reservation.reservation_type,
+    typeOptions,
+  );
+  const whatsappLink = whatsappUrl(reservation.phone_number);
+
+  const openWhatsapp = async () => {
+    if (!whatsappLink) return;
+    try {
+      await Linking.openURL(whatsappLink);
+    } catch {
+      appToast.error({
+        title: "WhatsApp indisponible",
+        message: "La conversation n’a pas pu s’ouvrir sur cet appareil.",
+      });
+    }
+  };
 
   return (
     <>
-      <ScrollView className="flex-1 bg-slate-950" contentContainerClassName="gap-5 px-5 pb-10 pt-14">
+      <ScrollView
+        className="flex-1 bg-slate-950"
+        contentContainerClassName="gap-5 px-5 pb-10 pt-4"
+      >
         <View className="flex-row items-center justify-between">
-          <Pressable className="rounded-xl bg-slate-800 px-4 py-3" onPress={() => router.back()}>
+          <Pressable
+            className="rounded-xl bg-slate-800 px-4 py-3"
+            onPress={() => router.back()}
+          >
             <Text className="font-semibold text-white">Retour</Text>
           </Pressable>
           <Pressable
@@ -124,14 +179,49 @@ export default function ReservationDetailScreen() {
         </View>
 
         <View className="rounded-3xl bg-blue-600 p-6">
-          <Text className="text-sm font-medium uppercase tracking-widest text-blue-100">Réservation</Text>
-          <Text className="mt-2 text-3xl font-bold text-white">{reservation.name}</Text>
-          <Text className="mt-2 text-base text-blue-100">{reservation.domain}</Text>
+          <Text className="text-sm font-medium uppercase tracking-widest text-blue-100">
+            Réservation
+          </Text>
+          <Text className="mt-2 text-3xl font-bold text-white">
+            {reservation.name}
+          </Text>
+          <Text className="mt-2 text-base text-blue-100">
+            {reservation.domain}
+          </Text>
+        </View>
+
+        <View className="flex-row gap-3">
+          {whatsappLink ? (
+            <Pressable
+              accessibilityHint="Ouvre une conversation WhatsApp avec le client"
+              accessibilityRole="link"
+              className="min-h-12 flex-1 flex-row items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 active:bg-emerald-700"
+              onPress={() => void openWhatsapp()}
+            >
+              <MessageCircle color="#ffffff" size={18} />
+              <Text className="font-semibold text-white">Contacter</Text>
+            </Pressable>
+          ) : null}
+          {/* Pas de ticket pour une réservation annulée. */}
+          {reservation.status !== "annulé" ? (
+            <Pressable
+              accessibilityRole="button"
+              className="min-h-12 flex-1 flex-row items-center justify-center gap-2 rounded-xl bg-slate-800 px-4 py-3 active:bg-slate-700"
+              onPress={() => router.push(`/reservation/${reservation.id}/ticket`)}
+            >
+              <Ticket color="#ffffff" size={18} />
+              <Text className="font-semibold text-white">Voir le ticket</Text>
+            </Pressable>
+          ) : null}
         </View>
 
         <View className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
-          <Text className="text-sm font-medium text-slate-400">STATUT ACTUEL</Text>
-          <Text className="mt-2 text-xl font-bold text-white">{statusLabel}</Text>
+          <Text className="text-sm font-medium text-slate-400">
+            STATUT ACTUEL
+          </Text>
+          <Text className="mt-2 text-xl font-bold text-white">
+            {statusLabel}
+          </Text>
           <Pressable
             className="mt-4 items-center rounded-xl bg-slate-800 py-3 active:bg-slate-700"
             disabled={isUpdatingStatus}
@@ -146,24 +236,79 @@ export default function ReservationDetailScreen() {
         {error ? <Text className="text-rose-300">{error}</Text> : null}
 
         <View className="gap-3 rounded-3xl border border-slate-800 bg-slate-900 p-5">
-          <View className="flex-row justify-between"><Text className="text-slate-400">Pack</Text><Text className="font-semibold text-white">{packLabels[reservation.pack] ?? reservation.pack}</Text></View>
-          <View className="flex-row justify-between"><Text className="text-slate-400">Montant</Text><Text className="font-semibold text-white">{reservation.amount}</Text></View>
-          <View className="flex-row justify-between"><Text className="text-slate-400">Paiement</Text><Text className="font-semibold text-white">{reservation.payment_method}</Text></View>
+          <View className="flex-row justify-between">
+            <Text className="text-slate-400">Catégorie</Text>
+            <Text
+              className={
+                typeLabel ? "font-semibold text-white" : "text-slate-500"
+              }
+            >
+              {typeLabel ?? "Non renseigné"}
+            </Text>
+          </View>
+          <View className="flex-row justify-between">
+            <Text className="text-slate-400">Pack</Text>
+            <Text className="font-semibold text-white">
+              {packLabel(packs, reservation.pack)}
+            </Text>
+          </View>
+          <View className="flex-row justify-between">
+            <Text className="text-slate-400">Montant</Text>
+            <Text className="font-semibold text-white">
+              {reservation.amount} {reservation.devise}
+            </Text>
+          </View>
+          <View className="flex-row justify-between">
+            <Text className="text-slate-400">Paiement</Text>
+            <Text className="font-semibold text-white">
+              {reservation.payment_method}
+            </Text>
+          </View>
           <View className="h-px bg-slate-800" />
-          <View className="flex-row justify-between"><Text className="text-slate-400">Tournage</Text><Text className="font-semibold text-white">{reservation.date_of_shooting} · {reservation.time}</Text></View>
-          <View className="flex-row justify-between"><Text className="text-slate-400">Publication</Text><Text className="font-semibold text-white">{reservation.date_of_publication}</Text></View>
+          <View className="flex-row justify-between">
+            <Text className="text-slate-400">Tournage</Text>
+            <Text className="font-semibold text-white">
+              {reservation.date_of_shooting} · {reservation.time}
+            </Text>
+          </View>
+          <View className="flex-row justify-between">
+            <Text className="text-slate-400">Publication</Text>
+            <Text className="font-semibold text-white">
+              {reservation.date_of_publication}
+            </Text>
+          </View>
           <View className="h-px bg-slate-800" />
-          <View className="flex-row justify-between"><Text className="text-slate-400">Téléphone</Text><Text className="font-semibold text-white">{reservation.phone_number}</Text></View>
+          <View className="flex-row justify-between">
+            <Text className="text-slate-400">Téléphone</Text>
+            <Text className="font-semibold text-white">
+              {formatPhoneNumber(reservation.phone_number, countries)}
+            </Text>
+          </View>
         </View>
       </ScrollView>
 
-      <Modal transparent animationType="slide" visible={isStatusOpen} onRequestClose={() => setIsStatusOpen(false)}>
+      <Modal
+        transparent
+        animationType="slide"
+        visible={isStatusOpen}
+        onRequestClose={() => setIsStatusOpen(false)}
+      >
         <View className="flex-1 justify-end bg-black/60">
-          <Pressable className="absolute inset-0" onPress={() => setIsStatusOpen(false)} />
+          <Pressable
+            className="absolute inset-0"
+            onPress={() => setIsStatusOpen(false)}
+          />
           <View className="gap-2 rounded-t-3xl bg-slate-900 p-6">
-            <Text className="mb-2 text-xl font-bold text-white">Nouveau statut</Text>
+            <Text className="mb-2 text-xl font-bold text-white">
+              Nouveau statut
+            </Text>
             {statusOptions.map((option) => (
-              <Pressable key={option.value} className="rounded-xl bg-slate-800 px-4 py-4" disabled={isUpdatingStatus} onPress={() => updateStatus(option.value)}>
+              <Pressable
+                key={option.value}
+                className="rounded-xl bg-slate-800 px-4 py-4"
+                disabled={isUpdatingStatus}
+                onPress={() => updateStatus(option.value)}
+              >
                 <Text className="font-medium text-white">{option.label}</Text>
               </Pressable>
             ))}

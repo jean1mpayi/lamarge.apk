@@ -5,7 +5,6 @@ import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -16,27 +15,32 @@ import {
 } from "react-native";
 
 import api from "@/api";
+import { FormScrollView } from "@/components/form-scroll-view";
+import { PhoneNumberInput } from "@/components/phone-number-input";
+import { appToast, getApiErrorMessage } from "@/components/toast";
 import { useAuth } from "@/context/auth-context";
+import { usePacks } from "@/packs";
+import {
+  composePhoneNumber,
+  DEFAULT_COUNTRY,
+  loadCountries,
+  splitPhoneNumber,
+  type Country,
+} from "@/phone";
+import { useReservationTypes } from "@/reservation-types";
 
 type ReservationInput = {
   name: string;
   domain: string;
+  reservation_type: string;
   amount: string;
   pack: string;
   payment_method: string;
-  phone_number: string;
   status: string;
 };
 
-type SelectField = "pack" | "status" | null;
+type SelectField = "reservation_type" | "pack" | "status" | null;
 type PickerField = "shooting" | "publication" | "time" | null;
-
-const packOptions = [
-  { label: "Standard", value: "standard" },
-  { label: "Premium", value: "premium" },
-  { label: "Tournage externe", value: "tournage_externe" },
-  { label: "Publication externe", value: "publiction_externe" },
-];
 
 const statusOptions = [
   { label: "Payé", value: "payé" },
@@ -84,9 +88,13 @@ function selectedLabel(
 export default function EditReservationScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const reservationId = Array.isArray(id) ? id[0] : id;
-  const { accessToken } = useAuth();
+  const { accessToken, isRestoringSession } = useAuth();
+  const packOptions = usePacks();
+  const typeOptions = useReservationTypes();
 
   const [form, setForm] = useState<ReservationInput | null>(null);
+  const [phoneCountry, setPhoneCountry] = useState<Country>(DEFAULT_COUNTRY);
+  const [phoneNational, setPhoneNational] = useState("");
   const [shootingDate, setShootingDate] = useState<Date | null>(null);
   const [publicationDate, setPublicationDate] = useState<Date | null>(null);
   const [shootingTime, setShootingTime] = useState<Date | null>(null);
@@ -105,7 +113,9 @@ export default function EditReservationScreen() {
 
       try {
         const response = await api.get<
-          ReservationInput & {
+          Omit<ReservationInput, "reservation_type"> & {
+            reservation_type?: string | null;
+            phone_number: string;
             date_of_shooting: string;
             date_of_publication: string;
             time: string;
@@ -115,13 +125,19 @@ export default function EditReservationScreen() {
         });
 
         const reservationData = response.data;
+        // Liste des pays pour retrouver l'indicatif (« +1 876… » = Jamaïque) ; la RDC si elle manque.
+        const countries = await loadCountries().catch(() => [DEFAULT_COUNTRY]);
+        const phone = splitPhoneNumber(reservationData.phone_number, countries);
+        setPhoneCountry(phone.country);
+        setPhoneNational(phone.national);
         setForm({
           name: reservationData.name,
           domain: reservationData.domain,
+          // Les réservations créées avant l'ajout du type n'en ont pas.
+          reservation_type: reservationData.reservation_type ?? "",
           amount: reservationData.amount,
           pack: reservationData.pack,
           payment_method: reservationData.payment_method,
-          phone_number: reservationData.phone_number,
           status: reservationData.status,
         });
         setShootingDate(parseDate(reservationData.date_of_shooting));
@@ -165,13 +181,18 @@ export default function EditReservationScreen() {
       return;
     }
 
+    // Le type reste facultatif ici pour ne pas bloquer la modification d'une ancienne réservation.
+    const { reservation_type: reservationType, ...requiredFields } = form;
     if (
-      Object.values(form).some((value) => !value.trim()) ||
+      Object.values(requiredFields).some((value) => !value.trim()) ||
+      !phoneNational.trim() ||
       !shootingDate ||
       !publicationDate ||
       !shootingTime
     ) {
-      setError("Tous les champs sont obligatoires.");
+      const message = "Tous les champs sont obligatoires.";
+      setError(message);
+      appToast.warning({ title: "Formulaire incomplet", message });
       return;
     }
 
@@ -182,7 +203,9 @@ export default function EditReservationScreen() {
       await api.patch(
         `reservations/${reservationId}/`,
         {
-          ...form,
+          ...requiredFields,
+          phone_number: composePhoneNumber(phoneCountry, phoneNational),
+          ...(reservationType ? { reservation_type: reservationType } : {}),
           date_of_shooting: formatDate(shootingDate),
           date_of_publication: formatDate(publicationDate),
           time: formatTime(shootingTime),
@@ -190,14 +213,21 @@ export default function EditReservationScreen() {
         { headers: { Authorization: `Bearer ${accessToken}` } },
       );
 
+      appToast.success({ title: "Réservation modifiée" });
       router.back();
-    } catch {
-      setError("La modification n’a pas pu être enregistrée.");
+    } catch (requestError) {
+      const message = getApiErrorMessage(
+        requestError,
+        "La modification n’a pas pu être enregistrée.",
+      );
+      setError(message);
+      appToast.error({ title: "Modification impossible", message });
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  if (isRestoringSession) return null;
   if (!accessToken) {
     return <Redirect href="/login" />;
   }
@@ -226,14 +256,22 @@ export default function EditReservationScreen() {
     );
   }
 
-  const selectOptions = activeSelect === "pack" ? packOptions : statusOptions;
+  const selectOptions =
+    activeSelect === "reservation_type"
+      ? typeOptions
+      : activeSelect === "pack"
+        ? packOptions
+        : statusOptions;
+  const selectTitle =
+    activeSelect === "reservation_type"
+      ? "Choisir une catégorie"
+      : activeSelect === "pack"
+        ? "Choisir un pack"
+        : "Choisir un statut";
 
   return (
-    <KeyboardAvoidingView
-      className="flex-1 bg-slate-950"
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <ScrollView contentContainerClassName="gap-4 px-6 py-16">
+    <View className="flex-1 bg-slate-950">
+      <FormScrollView contentContainerClassName="gap-4 px-6 py-16">
         <View className="mb-2 flex-row items-center justify-between">
           <View>
             <Text className="text-3xl font-bold text-white">
@@ -268,6 +306,21 @@ export default function EditReservationScreen() {
           placeholderTextColor="#94a3b8"
           value={form.domain}
         />
+        <Pressable
+          accessibilityRole="button"
+          className="rounded-xl bg-slate-800 px-4 py-3"
+          disabled={isSubmitting}
+          onPress={() => setActiveSelect("reservation_type")}
+        >
+          <Text className="text-xs text-slate-400">Catégorie</Text>
+          <Text
+            className={`mt-1 ${form.reservation_type ? "text-white" : "text-slate-400"}`}
+          >
+            {form.reservation_type
+              ? selectedLabel(typeOptions, form.reservation_type)
+              : "Sélectionner une catégorie"}
+          </Text>
+        </Pressable>
         <TextInput
           className="rounded-xl bg-slate-800 px-4 py-3 text-white"
           editable={!isSubmitting}
@@ -297,14 +350,12 @@ export default function EditReservationScreen() {
           placeholderTextColor="#94a3b8"
           value={form.payment_method}
         />
-        <TextInput
-          className="rounded-xl bg-slate-800 px-4 py-3 text-white"
+        <PhoneNumberInput
+          country={phoneCountry}
           editable={!isSubmitting}
-          keyboardType="phone-pad"
-          onChangeText={(value) => updateField("phone_number", value)}
-          placeholder="Numéro de téléphone"
-          placeholderTextColor="#94a3b8"
-          value={form.phone_number}
+          national={phoneNational}
+          onChangeCountry={setPhoneCountry}
+          onChangeNational={setPhoneNational}
         />
 
         <Pressable
@@ -392,7 +443,7 @@ export default function EditReservationScreen() {
             </Text>
           )}
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
 
       <Modal
         animationType="slide"
@@ -405,14 +456,13 @@ export default function EditReservationScreen() {
           onPress={() => setActiveSelect(null)}
         >
           <Pressable
-            className="gap-2 rounded-t-3xl bg-slate-900 p-6"
+            className="max-h-[80%] rounded-t-3xl bg-slate-900 p-6"
             onPress={() => undefined}
           >
-            <Text className="mb-2 text-xl font-bold text-white">
-              {activeSelect === "pack"
-                ? "Choisir un pack"
-                : "Choisir un statut"}
+            <Text className="mb-4 text-xl font-bold text-white">
+              {selectTitle}
             </Text>
+            <ScrollView contentContainerClassName="gap-2">
             {selectOptions.map((option) => (
               <Pressable
                 key={option.value}
@@ -425,9 +475,10 @@ export default function EditReservationScreen() {
                 <Text className="text-white">{option.label}</Text>
               </Pressable>
             ))}
+            </ScrollView>
           </Pressable>
         </Pressable>
       </Modal>
-    </KeyboardAvoidingView>
+    </View>
   );
 }

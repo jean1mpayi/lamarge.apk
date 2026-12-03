@@ -16,7 +16,9 @@ import {
 } from "react-native";
 
 import api from "@/api";
+import { appToast, getApiErrorMessage } from "@/components/toast";
 import { useAuth } from "@/context/auth-context";
+import { usePacks } from "@/packs";
 
 type ReservationInput = {
   name: string;
@@ -31,13 +33,6 @@ type ReservationInput = {
 type SelectField = "pack" | "status" | null;
 type PickerField = "shooting" | "publication" | "time" | null;
 
-const packOptions = [
-  { label: "Standard", value: "standard" },
-  { label: "Premium", value: "premium" },
-  { label: "Tournage externe", value: "tournage_externe" },
-  { label: "Publication externe", value: "publiction_externe" },
-];
-
 const statusOptions = [
   { label: "Payé", value: "payé" },
   { label: "À tourner", value: "a_tourner" },
@@ -51,10 +46,10 @@ const statusOptions = [
 const initialForm: ReservationInput = {
   name: "",
   domain: "",
-  amount: "",
+  amount: "50",
   pack: "standard",
   payment_method: "",
-  phone_number: "",
+  phone_number: "243 000 000 000",
   status: "a_tourner",
 };
 
@@ -76,7 +71,8 @@ function selectedLabel(
 }
 
 export default function Reservation() {
-  const { accessToken } = useAuth();
+  const { accessToken, isRestoringSession } = useAuth();
+  const packOptions = usePacks();
   const [form, setForm] = useState<ReservationInput>(initialForm);
   const [shootingDate, setShootingDate] = useState<Date | null>(null);
   const [publicationDate, setPublicationDate] = useState<Date | null>(null);
@@ -98,7 +94,9 @@ export default function Reservation() {
       !publicationDate ||
       !shootingTime
     ) {
-      setError("Tous les champs sont obligatoires.");
+      const message = "Tous les champs sont obligatoires.";
+      setError(message);
+      appToast.warning({ title: "Formulaire incomplet", message });
       return;
     }
 
@@ -121,11 +119,16 @@ export default function Reservation() {
       setShootingDate(null);
       setPublicationDate(null);
       setShootingTime(null);
-      setSuccess("La réservation a été créée avec succès.");
-    } catch {
-      setError(
+      const message = "La réservation a été créée avec succès.";
+      setSuccess(message);
+      appToast.success({ title: "Réservation créée", message });
+    } catch (requestError) {
+      const message = getApiErrorMessage(
+        requestError,
         "Impossible de créer la réservation. Vérifiez les informations saisies.",
       );
+      setError(message);
+      appToast.error({ title: "Création impossible", message });
     } finally {
       setIsSubmitting(false);
     }
@@ -161,6 +164,7 @@ export default function Reservation() {
     }
   };
 
+  if (isRestoringSession) return null;
   if (!accessToken) {
     return <Redirect href="/login" />;
   }

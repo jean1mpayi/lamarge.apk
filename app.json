@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "La marge",
+    "name": "La Marge",
     "slug": "reservation",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/images/logo/android-chrome-512x512.png",
     "scheme": "reservation",
@@ -12,11 +12,11 @@
     },
     "android": {
       "package": "com.lamarge.reservation",
+      "googleServicesFile": "./google-services.json",
+      "versionCode": 2,
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/logo/android-chrome-512x512.png",
-        "backgroundImage": "./assets/images/logo/android-chrome-512x512.png",
-        "monochromeImage": "./assets/images/logo/android-chrome-512x512.png"
+        "backgroundColor": "#00002B",
+        "foregroundImage": "./assets/images/logo/android-chrome-512x512.png"
       },
       "predictiveBackGestureEnabled": false
     },
@@ -30,15 +30,24 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#00002B",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 220,
+          "resizeMode": "contain"
         }
       ],
       "@react-native-community/datetimepicker",
       "expo-image",
       "expo-secure-store",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "transactions",
+          "color": "#C72C54"
+        }
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,
@@ -49,6 +58,7 @@
       "eas": {
         "projectId": "12f17696-ae7d-4c56-a24b-69f3797f3407"
       }
-    }
+    },
+    "owner": "jeanmpayi"
   }
 }

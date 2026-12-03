@@ -1,4 +1,3 @@
-import * as SecureStore from "expo-secure-store";
 import {
   createContext,
   ReactNode,
@@ -6,68 +5,87 @@ import {
   useEffect,
   useState,
 } from "react";
-import { Platform } from "react-native";
+import {
+  clearAuthTokens,
+  readAccessToken,
+  saveAuthTokens,
+  subscribeToAccessToken,
+} from "@/auth-storage";
 
 type AuthContextValue = {
   accessToken: string | null;
-  setAccessToken: (token: string | null) => Promise<void>;
+  isRestoringSession: boolean;
+  sessionRestoreFailed: boolean;
+  retrySessionRestore: () => void;
+  setAuthTokens: (accessToken: string, refreshToken: string) => Promise<void>;
   signOut: () => void;
 };
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-async function readStorage(key: string) {
-  if (Platform.OS === "web") {
-    return globalThis.localStorage.getItem(key);
-  }
-
-  return SecureStore.getItemAsync(key);
-}
-
-async function writeStorage(key: string, value: string | null) {
-  if (Platform.OS === "web") {
-    if (value === null) {
-      globalThis.localStorage.removeItem(key);
-      return;
-    }
-
-    globalThis.localStorage.setItem(key, value);
-    return;
-  }
-
-  if (value === null) {
-    await SecureStore.deleteItemAsync(key);
-    return;
-  }
-
-  await SecureStore.setItemAsync(key, value);
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [accessToken, setAccessTokenState] = useState<string | null>(null);
+  const [isRestoringSession, setIsRestoringSession] = useState(true);
+  const [sessionRestoreFailed, setSessionRestoreFailed] = useState(false);
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
 
   useEffect(() => {
-    const loadStoredToken = async () => {
-      const storedToken = await readStorage("access_token");
-      if (storedToken) {
-        setAccessTokenState(storedToken);
-      }
+    let isCurrentAttempt = true;
+    let tokenChangedDuringRestore = false;
+    const unsubscribe = subscribeToAccessToken((token) => {
+      tokenChangedDuringRestore = true;
+      setAccessTokenState(token);
+    });
+
+    void readAccessToken()
+      .then((token) => {
+        if (isCurrentAttempt && !tokenChangedDuringRestore) {
+          setAccessTokenState(token);
+        }
+      })
+      .catch((error: unknown) => {
+        console.error("Impossible de restaurer la session enregistrée.", error);
+        if (isCurrentAttempt) {
+          setSessionRestoreFailed(true);
+        }
+      })
+      .finally(() => {
+        if (isCurrentAttempt) {
+          setIsRestoringSession(false);
+        }
+      });
+
+    return () => {
+      isCurrentAttempt = false;
+      unsubscribe();
     };
+  }, [restoreAttempt]);
 
-    void loadStoredToken();
-  }, []);
+  const retrySessionRestore = () => {
+    setIsRestoringSession(true);
+    setSessionRestoreFailed(false);
+    setRestoreAttempt((attempt) => attempt + 1);
+  };
 
-  const setAccessToken = async (token: string | null) => {
-    await writeStorage("access_token", token);
-    setAccessTokenState(token);
+  const setAuthTokens = async (newAccessToken: string, refreshToken: string) => {
+    await saveAuthTokens(newAccessToken, refreshToken);
   };
 
   const signOut = () => {
-    void setAccessToken(null);
+    void clearAuthTokens();
   };
 
   return (
-    <AuthContext.Provider value={{ accessToken, setAccessToken, signOut }}>
+    <AuthContext.Provider
+      value={{
+        accessToken,
+        isRestoringSession,
+        sessionRestoreFailed,
+        retrySessionRestore,
+        setAuthTokens,
+        signOut,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
