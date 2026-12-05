@@ -10,7 +10,9 @@ import {
   WifiOff,
 } from "lucide-react-native";
 import { type ReactNode, useCallback, useState } from "react";
+import { isAxiosError } from "axios";
 import {
+  ActivityIndicator,
   Modal,
   Pressable,
   RefreshControl,
@@ -22,7 +24,8 @@ import {
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 
 import { PressableScale } from "@/components/pressable-scale";
-import { useAuth } from "@/context/auth-context";
+import { getApiErrorMessage } from "@/components/toast";
+import { useAuth, useDroits } from "@/context/auth-context";
 import { shortSchedule, whenLabel } from "@/events";
 import {
   dayChip,
@@ -39,6 +42,7 @@ import {
   mergeWhenOffline,
   PRODUCTION_STAGES,
   UPCOMING_DAYS,
+  verifyBalancePin,
 } from "@/home";
 
 const statusStyles: Record<
@@ -67,6 +71,7 @@ function plural(count: number, word: string) {
 
 export default function HomeScreen() {
   const { accessToken, isRestoringSession } = useAuth();
+  const droits = useDroits();
   const [summary, setSummary] = useState<HomeSummary | null>(null);
   const [isOffline, setIsOffline] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -75,9 +80,10 @@ export default function HomeScreen() {
   const [isPinModalVisible, setIsPinModalVisible] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
+  const [isVerifyingPin, setIsVerifyingPin] = useState(false);
 
   const loadHome = useCallback(async (isActive: () => boolean) => {
-    const result = await loadHomeSummary();
+    const result = await loadHomeSummary(droits);
     if (!isActive()) return;
     // Hors ligne, les derniers blocs connus restent affichés.
     setSummary((previous) =>
@@ -85,7 +91,7 @@ export default function HomeScreen() {
     );
     setIsOffline(result.offline);
     setNow(new Date());
-  }, []);
+  }, [droits]);
 
   useFocusEffect(
     useCallback(() => {
@@ -112,19 +118,30 @@ export default function HomeScreen() {
     setPinError(null);
   };
 
-  const confirmBalancePin = () => {
-    const configuredPin = process.env.EXPO_PUBLIC_BALANCE_PIN || "2500";
-    if (!/^\d{4}$/.test(configuredPin)) {
-      setPinError("Configurez un code PIN de 4 chiffres.");
+  // Le code est vérifié par le serveur (variable d'environnement SOLDES_PIN), qui renvoie alors les soldes à jour.
+  const confirmBalancePin = async () => {
+    if (isVerifyingPin) return;
+    if (!/^\d{4}$/.test(pinInput)) {
+      setPinError("Saisissez les 4 chiffres du code.");
       return;
     }
-    if (pinInput !== configuredPin) {
+    setIsVerifyingPin(true);
+    setPinError(null);
+    try {
+      const comptes = await verifyBalancePin(pinInput);
+      setSummary((current) => (current ? { ...current, comptes } : current));
+      setIsBalanceVisible(true);
+      closePinModal();
+    } catch (error) {
       setPinInput("");
-      setPinError("Code PIN incorrect. Réessayez.");
-      return;
+      setPinError(
+        isAxiosError(error) && error.response?.status === 429
+          ? "Trop d’essais. Réessayez dans une minute."
+          : getApiErrorMessage(error, "Vérification impossible. Réessayez."),
+      );
+    } finally {
+      setIsVerifyingPin(false);
     }
-    setIsBalanceVisible(true);
-    closePinModal();
   };
 
   const toggleBalance = () => {
@@ -188,78 +205,82 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
-        {/* Soldes : toujours présents sur l'accueil */}
-        <View className="rounded-[28px] bg-blue-600 p-5">
-          <View className="flex-row items-center justify-between">
-            <Text className="text-xs font-semibold uppercase tracking-widest text-blue-100">
-              Soldes des comptes
-            </Text>
-            <PressableScale
-              accessibilityLabel={
-                isBalanceVisible ? "Masquer les soldes" : "Afficher les soldes"
-              }
-              accessibilityRole="button"
-              className="h-11 w-11 items-center justify-center rounded-full bg-white/15"
-              hitSlop={6}
-              onPress={toggleBalance}
-            >
-              {isBalanceVisible ? (
-                <EyeOff color="#ffffff" size={20} />
-              ) : (
-                <Eye color="#ffffff" size={20} />
-              )}
-            </PressableScale>
-          </View>
-
-          {comptes && comptes.length > 0 ? (
-            comptes.map((compte, index) => (
-              <View
-                accessible
+        {/* Soldes : seulement pour les comptes qui ont le droit de les voir */}
+        {droits.soldes ? (
+          <View className="rounded-[28px] bg-blue-600 p-5">
+            <View className="flex-row items-center justify-between">
+              <Text className="text-xs font-semibold uppercase tracking-widest text-blue-100">
+                Soldes des comptes
+              </Text>
+              <PressableScale
                 accessibilityLabel={
-                  isBalanceVisible
-                    ? `${compte.devise_label} : ${formatMoney(compte.solde)} ${compte.devise}`
-                    : `${compte.devise_label} : solde masqué`
+                  isBalanceVisible ? "Masquer les soldes" : "Afficher les soldes"
                 }
-                className={index > 0 ? "mt-4 border-t border-white/15 pt-4" : "mt-3"}
-                key={compte.devise}
+                accessibilityRole="button"
+                className="h-11 w-11 items-center justify-center rounded-full bg-white/15"
+                hitSlop={6}
+                onPress={toggleBalance}
               >
-                <Text className="text-sm font-medium text-blue-100">
-                  {compte.devise_label}
-                </Text>
-                <View className="mt-1 flex-row items-baseline gap-2">
-                  <Text
-                    adjustsFontSizeToFit
-                    className="shrink text-[32px] font-extrabold tracking-tight text-white"
-                    numberOfLines={1}
-                    style={tabular}
-                  >
-                    {isBalanceVisible ? formatMoney(compte.solde) : "••••••"}
-                  </Text>
-                  <Text className="text-base font-bold text-blue-100">
-                    {compte.devise}
-                  </Text>
-                </View>
-              </View>
-            ))
-          ) : (
-            <Text className="mt-3 leading-6 text-blue-50">
-              {comptes === null
-                ? "Soldes indisponibles pour le moment. Tirez vers le bas pour réessayer."
-                : "Aucun compte."}
-            </Text>
-          )}
+                {isBalanceVisible ? (
+                  <EyeOff color="#ffffff" size={20} />
+                ) : (
+                  <Eye color="#ffffff" size={20} />
+                )}
+              </PressableScale>
+            </View>
 
-          <PressableScale
-            accessibilityRole="button"
-            className="mt-5 min-h-12 flex-row items-center justify-between rounded-2xl bg-white/10 px-4"
-            onPress={() => router.push("/transaction")}
-          >
-            <Text className="font-semibold text-white">
-              Historique des transactions
-            </Text>
-            <ChevronRight color="#ffffff" size={18} />
-          </PressableScale>
-        </View>
+            {comptes && comptes.length > 0 ? (
+              comptes.map((compte, index) => (
+                <View
+                  accessible
+                  accessibilityLabel={
+                    isBalanceVisible
+                      ? `${compte.devise_label} : ${formatMoney(compte.solde)} ${compte.devise}`
+                      : `${compte.devise_label} : solde masqué`
+                  }
+                  className={index > 0 ? "mt-4 border-t border-white/15 pt-4" : "mt-3"}
+                  key={compte.devise}
+                >
+                  <Text className="text-sm font-medium text-blue-100">
+                    {compte.devise_label}
+                  </Text>
+                  <View className="mt-1 flex-row items-baseline gap-2">
+                    <Text
+                      adjustsFontSizeToFit
+                      className="shrink text-[32px] font-extrabold tracking-tight text-white"
+                      numberOfLines={1}
+                      style={tabular}
+                    >
+                      {isBalanceVisible ? formatMoney(compte.solde) : "••••••"}
+                    </Text>
+                    <Text className="text-base font-bold text-blue-100">
+                      {compte.devise}
+                    </Text>
+                  </View>
+                </View>
+              ))
+            ) : (
+              <Text className="mt-3 leading-6 text-blue-50">
+                {comptes === null
+                  ? "Soldes indisponibles pour le moment. Tirez vers le bas pour réessayer."
+                  : "Aucun compte."}
+              </Text>
+            )}
+
+            {droits.transactions.voir ? (
+              <PressableScale
+                accessibilityRole="button"
+                className="mt-5 min-h-12 flex-row items-center justify-between rounded-2xl bg-white/10 px-4"
+                onPress={() => router.push("/transaction")}
+              >
+                <Text className="font-semibold text-white">
+                  Historique des transactions
+                </Text>
+                <ChevronRight color="#ffffff" size={18} />
+              </PressableScale>
+            ) : null}
+          </View>
+        ) : null}
 
         <Section
           subtitle={
@@ -433,56 +454,58 @@ export default function HomeScreen() {
           </Section>
         ) : null}
 
-        <Section
-          actionLabel="Tout voir"
-          onAction={() => router.push("/transaction")}
-          title="Dernières transactions"
-        >
-          {transactions === null ? (
-            <EmptyCard text="Impossible de charger les transactions." />
-          ) : transactions.length === 0 ? (
-            <EmptyCard text="Aucune transaction enregistrée." />
-          ) : (
-            <GroupedList>
-              {transactions.map((transaction, index) => {
-                const isIncome = transaction.transaction_type === "ajout";
-                return (
-                  <ListRow
-                    first={index === 0}
-                    key={transaction.id}
-                    onPress={() => router.push(`/transaction/${transaction.id}`)}
-                  >
-                    <IconBadge
-                      className={isIncome ? "bg-emerald-400/15" : "bg-rose-400/15"}
+        {droits.transactions.voir ? (
+          <Section
+            actionLabel="Tout voir"
+            onAction={() => router.push("/transaction")}
+            title="Dernières transactions"
+          >
+            {transactions === null ? (
+              <EmptyCard text="Impossible de charger les transactions." />
+            ) : transactions.length === 0 ? (
+              <EmptyCard text="Aucune transaction enregistrée." />
+            ) : (
+              <GroupedList>
+                {transactions.map((transaction, index) => {
+                  const isIncome = transaction.transaction_type === "ajout";
+                  return (
+                    <ListRow
+                      first={index === 0}
+                      key={transaction.id}
+                      onPress={() => router.push(`/transaction/${transaction.id}`)}
                     >
-                      {isIncome ? (
-                        <ArrowDownLeft color="#6ee7b7" size={20} />
-                      ) : (
-                        <ArrowUpRight color="#fda4af" size={20} />
-                      )}
-                    </IconBadge>
-                    <View className="flex-1">
-                      <Text className="font-semibold text-white" numberOfLines={1}>
-                        {transaction.detail || (isIncome ? "Ajout" : "Dépense")}
+                      <IconBadge
+                        className={isIncome ? "bg-emerald-400/15" : "bg-rose-400/15"}
+                      >
+                        {isIncome ? (
+                          <ArrowDownLeft color="#6ee7b7" size={20} />
+                        ) : (
+                          <ArrowUpRight color="#fda4af" size={20} />
+                        )}
+                      </IconBadge>
+                      <View className="flex-1">
+                        <Text className="font-semibold text-white" numberOfLines={1}>
+                          {transaction.detail || (isIncome ? "Ajout" : "Dépense")}
+                        </Text>
+                        <Text className="text-sm text-slate-400">
+                          {relativeDayLabel(transaction.created_at, now)}
+                        </Text>
+                      </View>
+                      <Text
+                        className={`font-bold ${isIncome ? "text-emerald-300" : "text-rose-300"}`}
+                        style={tabular}
+                      >
+                        {isBalanceVisible
+                          ? `${isIncome ? "+" : "−"}${formatMoney(transaction.amount)} ${transaction.devise}`
+                          : `•••• ${transaction.devise}`}
                       </Text>
-                      <Text className="text-sm text-slate-400">
-                        {relativeDayLabel(transaction.created_at, now)}
-                      </Text>
-                    </View>
-                    <Text
-                      className={`font-bold ${isIncome ? "text-emerald-300" : "text-rose-300"}`}
-                      style={tabular}
-                    >
-                      {isBalanceVisible
-                        ? `${isIncome ? "+" : "−"}${formatMoney(transaction.amount)} ${transaction.devise}`
-                        : `•••• ${transaction.devise}`}
-                    </Text>
-                  </ListRow>
-                );
-              })}
-            </GroupedList>
-          )}
-        </Section>
+                    </ListRow>
+                  );
+                })}
+              </GroupedList>
+            )}
+          </Section>
+        ) : null}
       </ScrollView>
 
       <Modal
@@ -512,7 +535,8 @@ export default function HomeScreen() {
                   setPinInput(value.replace(/\D/g, ""));
                   setPinError(null);
                 }}
-                onSubmitEditing={confirmBalancePin}
+                editable={!isVerifyingPin}
+                onSubmitEditing={() => void confirmBalancePin()}
                 placeholder="••••"
                 placeholderTextColor="#64748b"
                 secureTextEntry
@@ -537,11 +561,17 @@ export default function HomeScreen() {
                 </PressableScale>
                 <PressableScale
                   accessibilityRole="button"
+                  accessibilityState={{ busy: isVerifyingPin, disabled: isVerifyingPin }}
                   className="min-h-12 items-center justify-center rounded-xl bg-blue-600 px-4"
-                  onPress={confirmBalancePin}
+                  disabled={isVerifyingPin}
+                  onPress={() => void confirmBalancePin()}
                   wrapperStyle={{ flex: 1 }}
                 >
-                  <Text className="font-semibold text-white">Valider</Text>
+                  {isVerifyingPin ? (
+                    <ActivityIndicator color="#ffffff" />
+                  ) : (
+                    <Text className="font-semibold text-white">Valider</Text>
+                  )}
                 </PressableScale>
               </View>
             </View>

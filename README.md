@@ -29,7 +29,11 @@ You can start developing by editing the files inside the **app** directory. This
 
 Pour utiliser l'application sur un téléphone, connectez le téléphone et le PC au même réseau Wi-Fi. Depuis le dossier du backend, lancez Django avec `python manage.py runserver 0.0.0.0:8000`. Copiez `.env.example` vers `.env`, puis remplacez `<IP_LOCALE_DU_PC>` dans `EXPO_PUBLIC_API_URL` par l'adresse IPv4 Wi-Fi du PC, en conservant le port `8000`. Ajoutez cette même adresse à `ALLOWED_HOSTS` dans la configuration locale de Django. Après un changement d'adresse ou de configuration, redémarrez Django et Expo. Le mobile utilise uniquement cette API locale, jamais l'API de production.
 
-Pour demander un code avant d'afficher le solde sur l'accueil, définissez `EXPO_PUBLIC_BALANCE_PIN` dans `.env` avec exactement 4 chiffres, puis redémarrez Expo. La vérification se fait uniquement dans l'application et aucun PIN n'est envoyé au backend. Attention : toute variable `EXPO_PUBLIC_` est incluse dans le code client; ce contrôle masque le solde dans l'interface mais n'est pas une protection de sécurité contre une personne pouvant inspecter l'application ou son API.
+Le code PIN qui affiche les soldes sur l'accueil est vérifié par le **backend** : il se règle dans la variable d'environnement `SOLDES_PIN` du serveur (Render, ou `.env.local` du backend en local), avec 4 chiffres. L'application envoie le code saisi à `POST api/reservations/compte/pin/` et n'affiche les soldes que si le serveur l'accepte (5 essais par minute au plus). L'ancienne variable `EXPO_PUBLIC_BALANCE_PIN` ne sert plus : toute variable `EXPO_PUBLIC_` est incluse dans le code de l'application, où n'importe qui pouvait la lire.
+
+## Rôles
+
+L'application lit les droits du compte connecté sur `GET api/reservations/moi/` (voir `lamarge/docs/PLAN_ROLES.md`). Un compte du groupe **Production** voit les réservations en lecture seule, sans montant, pack ni moyen de paiement, sans ticket, transactions ni soldes, et reçoit les notifications push des réservations. Les onglets, le menu et les boutons de gestion disparaissent selon ces droits ; c'est toujours le serveur qui accepte ou refuse.
 
 ## Notifications push
 

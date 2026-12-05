@@ -11,6 +11,7 @@ import { fetchPendingArticles } from "@/articles";
 import { isOfflineApiError } from "@/components/toast";
 import { loadCurrencyOptions } from "@/currency";
 import { EVENTS_ENDPOINT, eventList, type EventListResponse, type Evenement } from "@/events";
+import type { Droits } from "@/droits";
 import { addDays, toIsoDate } from "@/format";
 
 export type HomeReservation = {
@@ -88,17 +89,46 @@ function normalize(data: Partial<HomeSummary>): HomeSummary {
   };
 }
 
-export async function loadHomeSummary(): Promise<{
+/** Blocs que le compte n'a pas le droit de voir : jamais affichés, même si le serveur les envoie. */
+function withoutForbiddenBlocks(summary: HomeSummary, droits: Droits): HomeSummary {
+  return {
+    ...summary,
+    comptes: droits.soldes ? summary.comptes : null,
+    dernieres_transactions: droits.transactions.voir
+      ? summary.dernieres_transactions
+      : null,
+    articles_a_valider: droits.articles.voir ? summary.articles_a_valider : null,
+  };
+}
+
+export async function loadHomeSummary(droits: Droits): Promise<{
   summary: HomeSummary;
   offline: boolean;
 }> {
   try {
     const response = await api.get<Partial<HomeSummary>>("accueil/");
-    return { summary: normalize(response.data), offline: false };
+    return {
+      summary: withoutForbiddenBlocks(normalize(response.data), droits),
+      offline: false,
+    };
   } catch {
     // Adresse pas encore déployée (404), ou panne : on reconstitue le résumé.
-    return loadLegacySummary();
+    const result = await loadLegacySummary(droits);
+    return { ...result, summary: withoutForbiddenBlocks(result.summary, droits) };
   }
+}
+
+/**
+ * Code PIN des soldes, vérifié par le serveur (variable d'environnement `SOLDES_PIN`, lamarge/reservation/
+ * soldes.py) : il n'est plus écrit dans l'app. Bon code : les soldes à jour ; sinon une erreur (400 code
+ * faux, 429 trop d'essais, 503 code pas configuré sur le serveur).
+ */
+export async function verifyBalancePin(pin: string) {
+  const response = await api.post<{ comptes?: HomeCompte[] }>(
+    "reservations/compte/pin/",
+    { pin },
+  );
+  return sortComptes(response.data.comptes ?? []);
 }
 
 // --- Repli : anciennes adresses ---------------------------------------------------------
@@ -174,17 +204,22 @@ export function summarizeReservations(
   };
 }
 
-async function loadLegacySummary() {
+async function loadLegacySummary(droits: Droits) {
+  // Pas de requête vers ce que le compte n'a pas le droit de voir : le serveur la refuserait.
   const [comptes, reservations, transactions, pending, events] =
     await Promise.allSettled([
-      loadComptes(),
+      droits.soldes ? loadComptes() : Promise.reject(new Error("Sans droit")),
       api.get<HomeReservation[]>("reservations/", {
         params: { ordering: "date_of_shooting" },
       }),
-      api.get<HomeTransaction[]>("reservations/transactions/", {
-        params: { ordering: "-created_at" },
-      }),
-      fetchPendingArticles(),
+      droits.transactions.voir
+        ? api.get<HomeTransaction[]>("reservations/transactions/", {
+            params: { ordering: "-created_at" },
+          })
+        : Promise.reject(new Error("Sans droit")),
+      droits.articles.voir
+        ? fetchPendingArticles()
+        : Promise.reject(new Error("Sans droit")),
       api.get<EventListResponse>(EVENTS_ENDPOINT, {
         params: { periode: "a_venir" },
       }),
