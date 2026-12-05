@@ -20,6 +20,12 @@ import {
   reservationTypeLabel,
   useReservationTypes,
 } from "@/reservation-types";
+import {
+  ANNULE,
+  etapeSuivante,
+  statutLabel,
+  statutsPermis,
+} from "@/statuts-reservation";
 
 type Reservation = {
   id: string;
@@ -39,16 +45,6 @@ type Reservation = {
   status: string;
 };
 
-const statusOptions = [
-  { label: "Payé", value: "payé" },
-  { label: "À tourner", value: "a_tourner" },
-  { label: "À monter", value: "a_monter" },
-  { label: "À valider", value: "a_valider" },
-  { label: "À publier", value: "a_publier" },
-  { label: "Publié", value: "publié" },
-  { label: "Annulé", value: "annulé" },
-];
-
 /** Sans le droit de voir les réservations (rédaction) : retour à l'accueil, sans rien demander au serveur. */
 export default function ReservationDetailScreen() {
   const { accessToken } = useAuth();
@@ -64,6 +60,8 @@ function ReservationDetailContent() {
   const { accessToken, isRestoringSession } = useAuth();
   const droits = useDroits();
   const canEdit = droits.reservations.modifier;
+  // La Production fait évoluer le statut sans pouvoir modifier le reste (src/statuts-reservation.ts).
+  const canChangeStatus = droits.reservations.changer_statut;
   // Le ticket et les lignes Pack, Montant et Paiement demandent le droit de voir les finances.
   const canSeeFinances = droits.voir_finances;
   const packs = usePacks();
@@ -103,11 +101,20 @@ function ReservationDetailContent() {
     setIsUpdatingStatus(true);
     setError(null);
     try {
-      const response = await api.patch<Reservation>(
-        `reservations/${reservationId}/`,
-        { status },
-        { headers: { Authorization: `Bearer ${accessToken}` } },
-      );
+      // Qui peut modifier passe par la modification, comme avant (aussi avec un serveur plus ancien). Les
+      // autres, par l'adresse qui ne change que le statut ; le serveur vérifie lequel est permis.
+      const headers = { Authorization: `Bearer ${accessToken}` };
+      const response = canEdit
+        ? await api.patch<Reservation>(
+            `reservations/${reservationId}/`,
+            { status },
+            { headers },
+          )
+        : await api.post<Reservation>(
+            `reservations/${reservationId}/statut/`,
+            { status },
+            { headers },
+          );
       setReservation(response.data);
       setIsStatusOpen(false);
       appToast.success({ title: "Statut mis à jour" });
@@ -150,9 +157,9 @@ function ReservationDetailContent() {
     );
   }
 
-  const statusLabel =
-    statusOptions.find((option) => option.value === reservation.status)
-      ?.label ?? reservation.status;
+  const statusLabel = statutLabel(reservation.status);
+  const allowedStatuses = statutsPermis(droits, reservation.status);
+  const nextStep = etapeSuivante(reservation.status);
   const typeLabel = reservationTypeLabel(
     reservation.reservation_type,
     typeOptions,
@@ -191,7 +198,7 @@ function ReservationDetailContent() {
             >
               <Text className="font-semibold text-white">Modifier</Text>
             </Pressable>
-          ) : (
+          ) : canChangeStatus ? null : (
             <View className="rounded-full bg-slate-800 px-3 py-2">
               <Text className="text-xs font-semibold text-slate-300">
                 Lecture seule
@@ -244,9 +251,10 @@ function ReservationDetailContent() {
           <Text className="mt-2 text-xl font-bold text-white">
             {statusLabel}
           </Text>
-          {canEdit ? (
+          {allowedStatuses.length > 0 ? (
             <Pressable
-              className="mt-4 items-center rounded-xl bg-slate-800 py-3 active:bg-slate-700"
+              accessibilityRole="button"
+              className="mt-4 min-h-12 items-center justify-center rounded-xl bg-slate-800 py-3 active:bg-slate-700"
               disabled={isUpdatingStatus}
               onPress={() => setIsStatusOpen(true)}
             >
@@ -254,6 +262,10 @@ function ReservationDetailContent() {
                 {isUpdatingStatus ? "Mise à jour…" : "Faire évoluer le statut"}
               </Text>
             </Pressable>
+          ) : canChangeStatus && reservation.status === ANNULE ? (
+            <Text className="mt-3 text-sm text-slate-400">
+              Réservation annulée : seule l’administration peut la rétablir.
+            </Text>
           ) : null}
         </View>
 
@@ -318,7 +330,7 @@ function ReservationDetailContent() {
       <Modal
         transparent
         animationType="slide"
-        visible={canEdit && isStatusOpen}
+        visible={allowedStatuses.length > 0 && isStatusOpen}
         onRequestClose={() => setIsStatusOpen(false)}
       >
         <View className="flex-1 justify-end bg-black/60">
@@ -327,19 +339,45 @@ function ReservationDetailContent() {
             onPress={() => setIsStatusOpen(false)}
           />
           <View className="gap-2 rounded-t-3xl bg-slate-900 p-6">
-            <Text className="mb-2 text-xl font-bold text-white">
+            <Text className="text-xl font-bold text-white">
               Nouveau statut
             </Text>
-            {statusOptions.map((option) => (
-              <Pressable
-                key={option.value}
-                className="rounded-xl bg-slate-800 px-4 py-4"
-                disabled={isUpdatingStatus}
-                onPress={() => updateStatus(option.value)}
-              >
-                <Text className="font-medium text-white">{option.label}</Text>
-              </Pressable>
-            ))}
+            <Text className="mb-2 text-sm text-slate-400">
+              Actuellement : {statusLabel}
+            </Text>
+            {allowedStatuses.map((value) => {
+              const isNext = value === nextStep;
+              return (
+                <Pressable
+                  key={value}
+                  accessibilityRole="button"
+                  accessibilityHint={isNext ? "Étape suivante" : undefined}
+                  className={`flex-row items-center justify-between rounded-xl px-4 py-4 ${
+                    isNext
+                      ? "bg-blue-600 active:bg-blue-700"
+                      : "bg-slate-800 active:bg-slate-700"
+                  }`}
+                  disabled={isUpdatingStatus}
+                  onPress={() => void updateStatus(value)}
+                >
+                  <Text className="font-medium text-white">
+                    {statutLabel(value)}
+                  </Text>
+                  {isNext ? (
+                    <Text className="text-xs font-semibold uppercase text-blue-100">
+                      Étape suivante
+                    </Text>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+            <Pressable
+              accessibilityRole="button"
+              className="mt-2 min-h-12 items-center justify-center rounded-xl"
+              onPress={() => setIsStatusOpen(false)}
+            >
+              <Text className="font-semibold text-slate-300">Fermer</Text>
+            </Pressable>
           </View>
         </View>
       </Modal>

@@ -49,8 +49,33 @@ describe("droits d'argent : seule l'administration les a", () => {
     expect(d.transactions.voir).toBe(false);
   });
 
-  it("la Production lit les réservations sans pouvoir les changer", () => {
-    expect(droits("production").reservations).toEqual({ voir: true, ajouter: false, modifier: false, supprimer: false });
+  it("la Production lit les réservations et fait seulement évoluer leur statut", () => {
+    expect(droits("production").reservations).toEqual({
+      voir: true,
+      ajouter: false,
+      modifier: false,
+      supprimer: false,
+      changer_statut: true,
+    });
+  });
+});
+
+describe("droit de changer le statut", () => {
+  it.each(["journaliste", "journaliste_certifie", "redacteur_en_chef"] as const)("%s ne l'a pas", (role) => {
+    expect(droits(role).reservations.changer_statut).toBe(false);
+  });
+
+  it("serveur d'avant ce droit : qui peut modifier peut changer le statut, la lecture seule non", () => {
+    const admin = parseProfil({
+      role: "admin",
+      droits: { reservations: { voir: true, ajouter: true, modifier: true, supprimer: true } },
+    });
+    const production = parseProfil({
+      role: "production",
+      droits: { reservations: { voir: true, ajouter: false, modifier: false, supprimer: false } },
+    });
+    expect(admin?.droits.reservations.changer_statut).toBe(true);
+    expect(production?.droits.reservations.changer_statut).toBe(false);
   });
 });
 
@@ -70,6 +95,7 @@ describe("droits par défaut", () => {
     expect(DROITS_RESTREINTS.soldes).toBe(false);
     expect(DROITS_RESTREINTS.transactions.voir).toBe(false);
     expect(DROITS_RESTREINTS.reservations.ajouter).toBe(false);
+    expect(DROITS_RESTREINTS.reservations.changer_statut).toBe(false);
     expect(DROITS_RESTREINTS.articles.voir).toBe(false);
   });
 

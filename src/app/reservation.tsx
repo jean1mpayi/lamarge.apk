@@ -1,10 +1,13 @@
 import DateTimePicker, {
   type DateTimePickerChangeEvent,
 } from "@react-native-community/datetimepicker";
+import { isAxiosError } from "axios";
 import { Redirect, router, useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   Modal,
   Platform,
   Pressable,
@@ -24,6 +27,12 @@ import {
 } from "@/components/toast";
 import { useAcces, useAuth, useDroits } from "@/context/auth-context";
 import { packLabel, usePacks } from "@/packs";
+import {
+  ajouterPage,
+  lirePage,
+  TAILLE_PAGE,
+  tailleRechargement,
+} from "@/pagination";
 import ReservationCalendar from "@/components/reservation-calendar";
 import {
   reservationTypeLabel,
@@ -187,6 +196,39 @@ function ReservationScreenContent() {
     "calendar",
   );
   const [calendarRefreshKey, setCalendarRefreshKey] = useState(0);
+  // Liste par pages de 20 (src/pagination.ts) : la suite se charge en approchant du bas de la liste.
+  const [totalCount, setTotalCount] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const pagesLoaded = useRef(1);
+  const isLoadingMoreRef = useRef(false);
+  // Copie immédiate de `hasMore` : un défilement juste après la dernière page ne doit pas en demander une de trop.
+  const hasMoreRef = useRef(false);
+  // Filtres de la dernière liste reçue : s'ils changent, on repart de la première page.
+  const loadedQueryKey = useRef<string | null>(null);
+  // Chaque nouveau chargement de la liste rend caduques les réponses des requêtes précédentes encore en route.
+  const requestCounter = useRef(0);
+
+  const params = useMemo(() => {
+    const query: Record<string, string> = { ordering: filters.ordering };
+    if (filters.reservationType) {
+      query.reservation_type = filters.reservationType;
+    }
+    if (filters.category && canSeeFinances) {
+      query.category = filters.category;
+    }
+    if (filters.status) {
+      query.status = filters.status;
+    }
+    if (filters.shootingDate) {
+      query.date_tournage = formatDate(filters.shootingDate);
+    }
+    if (search) {
+      query.search = search;
+    }
+    return query;
+  }, [canSeeFinances, filters, search]);
+  const queryKey = JSON.stringify(params);
 
   const getReservations = useCallback(async () => {
     if (!accessToken) {
@@ -194,32 +236,30 @@ function ReservationScreenContent() {
     }
 
     setError(null);
+    const requestId = ++requestCounter.current;
+    // Pas de « suite » pendant que la liste se recharge : elle serait calculée sur l'ancienne liste.
+    hasMoreRef.current = false;
+    // Mêmes filtres (retour sur l'écran, rafraîchissement) : on recharge ce qui était affiché, 100 au plus.
+    // Nouveaux filtres : première page.
+    const pages = loadedQueryKey.current === queryKey ? pagesLoaded.current : 1;
+    const pageSize = tailleRechargement(pages);
 
     try {
-      const params: Record<string, string> = { ordering: filters.ordering };
-
-      if (filters.reservationType) {
-        params.reservation_type = filters.reservationType;
-      }
-      if (filters.category && canSeeFinances) {
-        params.category = filters.category;
-      }
-      if (filters.status) {
-        params.status = filters.status;
-      }
-      if (filters.shootingDate) {
-        params.date_tournage = formatDate(filters.shootingDate);
-      }
-      if (search) {
-        params.search = search;
-      }
-
-      const response = await api.get<Reservation[]>("reservations/", {
+      const response = await api.get<unknown>("reservations/", {
         headers: { Authorization: `Bearer ${accessToken}` },
-        params,
+        params: { ...params, page: "1", page_size: String(pageSize) },
       });
-      setReservations(response.data);
+      if (requestId !== requestCounter.current) return;
+      const page = lirePage<Reservation>(response.data);
+      loadedQueryKey.current = queryKey;
+      pagesLoaded.current = pageSize / TAILLE_PAGE;
+      hasMoreRef.current = page.hasMore;
+      setReservations(page.results);
+      setTotalCount(page.count);
+      setHasMore(page.hasMore);
     } catch (requestError) {
+      if (requestId !== requestCounter.current) return;
+      setHasMore(false);
       const message = getApiErrorMessage(
         requestError,
         "Impossible de charger les réservations.",
@@ -229,7 +269,56 @@ function ReservationScreenContent() {
         appToast.error({ title: "Hors ligne", message });
       }
     }
-  }, [accessToken, canSeeFinances, filters, search]);
+  }, [accessToken, params, queryKey]);
+
+  const loadMore = useCallback(async () => {
+    if (!accessToken || !hasMoreRef.current || isLoadingMoreRef.current) return;
+
+    const requestId = requestCounter.current;
+    const nextPage = pagesLoaded.current + 1;
+    isLoadingMoreRef.current = true;
+    setIsLoadingMore(true);
+    try {
+      const response = await api.get<unknown>("reservations/", {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        params: { ...params, page: String(nextPage), page_size: String(TAILLE_PAGE) },
+      });
+      if (requestId !== requestCounter.current) return;
+      const page = lirePage<Reservation>(response.data);
+      pagesLoaded.current = nextPage;
+      hasMoreRef.current = page.hasMore;
+      setReservations((current) => ajouterPage(current, page.results));
+      setTotalCount(page.count);
+      setHasMore(page.hasMore);
+    } catch (requestError) {
+      if (requestId !== requestCounter.current) return;
+      // Page disparue (réservations supprimées entre-temps) : la liste est complète.
+      if (isAxiosError(requestError) && requestError.response?.status === 404) {
+        hasMoreRef.current = false;
+        setHasMore(false);
+        return;
+      }
+      appToast.error({
+        title: "Chargement impossible",
+        message: getApiErrorMessage(
+          requestError,
+          "La suite de la liste n’a pas pu être chargée.",
+        ),
+      });
+    } finally {
+      isLoadingMoreRef.current = false;
+      setIsLoadingMore(false);
+    }
+  }, [accessToken, params]);
+
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (displayMode !== "list" || !hasMore) return;
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    // Environ deux cartes avant la fin : la page suivante arrive avant qu'on l'atteigne.
+    if (layoutMeasurement.height + contentOffset.y >= contentSize.height - 600) {
+      void loadMore();
+    }
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -305,6 +394,7 @@ function ReservationScreenContent() {
       <ScrollView
         className="flex-1 bg-slate-950"
         contentContainerClassName="gap-5 px-5 pb-12 pt-4"
+        onScroll={handleScroll}
         refreshControl={
           <RefreshControl
             colors={["#60a5fa"]}
@@ -313,6 +403,7 @@ function ReservationScreenContent() {
             tintColor="#60a5fa"
           />
         }
+        scrollEventThrottle={200}
         showsVerticalScrollIndicator={false}
       >
         <View className="flex-row items-center justify-between px-1">
@@ -412,8 +503,10 @@ function ReservationScreenContent() {
           <View>
             <Text className="text-lg font-bold text-white">Planning</Text>
             <Text className="mt-1 text-sm text-slate-400">
-              {reservations.length} réservation
-              {reservations.length > 1 ? "s" : ""}
+              {totalCount} réservation{totalCount > 1 ? "s" : ""}
+              {reservations.length < totalCount
+                ? ` · ${reservations.length} affichées`
+                : ""}
             </Text>
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -652,6 +745,20 @@ function ReservationScreenContent() {
             </Pressable>
           );
         })}
+
+        {hasMore ? (
+          <Pressable
+            accessibilityRole="button"
+            className="min-h-12 flex-row items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 active:bg-slate-800"
+            disabled={isLoadingMore}
+            onPress={() => void loadMore()}
+          >
+            {isLoadingMore ? <ActivityIndicator color="#60a5fa" /> : null}
+            <Text className="font-semibold text-slate-100">
+              {isLoadingMore ? "Chargement…" : "Afficher plus"}
+            </Text>
+          </Pressable>
+        ) : null}
           </>
         )}
       </ScrollView>

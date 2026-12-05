@@ -8,6 +8,10 @@ import { type Droits, parseProfil, type Profil } from "@/droits";
 const tout = { voir: true, ajouter: true, modifier: true, supprimer: true };
 const lecture = { voir: true, ajouter: false, modifier: false, supprimer: false };
 const rien = { voir: false, ajouter: false, modifier: false, supprimer: false };
+// Réservations : le serveur ajoute `changer_statut` (vrai pour qui peut modifier, et pour la Production).
+const reservationsTout = { ...tout, changer_statut: true };
+const reservationsProduction = { ...lecture, changer_statut: true };
+const reservationsRien = { ...rien, changer_statut: false };
 
 // Droits du groupe Journaliste : add, change, delete et view_article.
 const articlesJournaliste = { voir: true, rediger: true, publier: false, valider: false, supprimer: true };
@@ -21,14 +25,14 @@ export const reponsesDuServeur = {
     role_label: "Administration",
     droits: {
       voir_finances: true,
-      reservations: tout,
+      reservations: reservationsTout,
       transactions: tout,
       soldes: true,
       articles: { voir: true, rediger: true, publier: true, valider: true, supprimer: true },
       evenements: tout,
     },
   },
-  // Groupe Production : view_reservation et view_event, sans voir_finances ni statut staff.
+  // Groupe Production : view_reservation, changer_statut et view_event, sans voir_finances ni statut staff.
   production: {
     username: "tournage",
     nom: "Équipe tournage",
@@ -36,7 +40,7 @@ export const reponsesDuServeur = {
     role_label: "Production",
     droits: {
       voir_finances: false,
-      reservations: lecture,
+      reservations: reservationsProduction,
       transactions: rien,
       soldes: false,
       articles: { voir: false, rediger: false, publier: false, valider: false, supprimer: false },
@@ -50,7 +54,7 @@ export const reponsesDuServeur = {
     role_label: "Journaliste",
     droits: {
       voir_finances: false,
-      reservations: rien,
+      reservations: reservationsRien,
       transactions: rien,
       soldes: false,
       articles: articlesJournaliste,
@@ -64,7 +68,7 @@ export const reponsesDuServeur = {
     role_label: "Journaliste certifié",
     droits: {
       voir_finances: false,
-      reservations: rien,
+      reservations: reservationsRien,
       transactions: rien,
       soldes: false,
       articles: { ...articlesJournaliste, publier: true },
@@ -78,7 +82,7 @@ export const reponsesDuServeur = {
     role_label: "Rédacteur en chef",
     droits: {
       voir_finances: false,
-      reservations: rien,
+      reservations: reservationsRien,
       transactions: rien,
       soldes: false,
       articles: { ...articlesJournaliste, publier: true, valider: true },

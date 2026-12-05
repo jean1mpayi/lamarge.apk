@@ -23,6 +23,12 @@ export type Actions = {
   supprimer: boolean;
 };
 
+/** Réservations : en plus, faire évoluer le statut. La Production le peut sans pouvoir modifier le reste
+ * (`POST reservations/<id>/statut/`, chaîne de production seulement : src/statuts-reservation.ts). */
+export type ActionsReservations = Actions & {
+  changer_statut: boolean;
+};
+
 /** Articles, comme sur le site : « Mes articles » (rédiger), publier sans validation, « À valider » (valider). */
 export type DroitsArticles = {
   voir: boolean;
@@ -35,7 +41,7 @@ export type DroitsArticles = {
 export type Droits = {
   /** Montant, devise, pack et moyen de paiement des réservations (et leur ticket). */
   voir_finances: boolean;
-  reservations: Actions;
+  reservations: ActionsReservations;
   transactions: Actions;
   soldes: boolean;
   articles: DroitsArticles;
@@ -73,7 +79,7 @@ export const PROFIL_AVANT_LES_ROLES: Profil = {
   role_label: "Administration",
   droits: {
     voir_finances: true,
-    reservations: TOUT,
+    reservations: { ...TOUT, changer_statut: true },
     transactions: TOUT,
     soldes: true,
     articles: { voir: true, rediger: false, publier: false, valider: true, supprimer: true },
@@ -84,7 +90,7 @@ export const PROFIL_AVANT_LES_ROLES: Profil = {
 /** Droits pas encore chargés : l'app n'affiche que la lecture des réservations et de l'agenda. */
 export const DROITS_RESTREINTS: Droits = {
   voir_finances: false,
-  reservations: LECTURE,
+  reservations: { ...LECTURE, changer_statut: false },
   transactions: RIEN,
   soldes: false,
   articles: { voir: false, rediger: false, publier: false, valider: false, supprimer: false },
@@ -111,6 +117,14 @@ function actions(value: unknown): Actions {
   };
 }
 
+/** Un serveur d'avant ce droit ne l'envoie pas : qui peut modifier une réservation peut aussi changer son
+ * statut (par la modification, comme avant). */
+function actionsReservations(value: unknown): ActionsReservations {
+  const data = (value ?? {}) as Record<string, unknown>;
+  const base = actions(value);
+  return { ...base, changer_statut: bool(data.changer_statut) || base.modifier };
+}
+
 /** Lit la réponse du serveur ; un droit absent ou illisible vaut « non ». */
 export function parseProfil(data: unknown): Profil | null {
   if (!data || typeof data !== "object") return null;
@@ -129,7 +143,7 @@ export function parseProfil(data: unknown): Profil | null {
       typeof payload.role_label === "string" ? payload.role_label : "Équipe",
     droits: {
       voir_finances: bool(droits.voir_finances),
-      reservations: actions(droits.reservations),
+      reservations: actionsReservations(droits.reservations),
       transactions: actions(droits.transactions),
       soldes: bool(droits.soldes),
       articles: {

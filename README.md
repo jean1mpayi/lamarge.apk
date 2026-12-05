@@ -33,9 +33,13 @@ Le code PIN qui affiche les soldes sur l'accueil est vérifié par le **backend*
 
 ## Rôles
 
-L'application lit les droits du compte connecté sur `GET api/reservations/moi/` (voir `lamarge/docs/PLAN_ROLES.md`). Un compte du groupe **Production** voit les réservations en lecture seule, sans montant, pack ni moyen de paiement, sans ticket, transactions ni soldes, et reçoit les notifications push des réservations. Les onglets, le menu et les boutons de gestion disparaissent selon ces droits ; c'est toujours le serveur qui accepte ou refuse.
+L'application lit les droits du compte connecté sur `GET api/reservations/moi/` (voir `lamarge/docs/PLAN_ROLES.md`). Un compte du groupe **Production** voit les réservations sans montant, pack ni moyen de paiement, sans ticket, transactions ni soldes, et reçoit les notifications push des réservations. Il ne peut rien modifier, sauf faire évoluer le statut dans la chaîne de production (À tourner, À monter, À valider, À publier, Publié) : bouton « Faire évoluer le statut » de la fiche, qui envoie `POST api/reservations/<id>/statut/`. « Payé » et « Annulé » restent à l'administration (règle dans `src/statuts-reservation.ts`, la même que `lamarge/reservation/statuts.py`). Les onglets, le menu et les boutons de gestion disparaissent selon ces droits ; c'est toujours le serveur qui accepte ou refuse.
 
 La **rédaction** reprend les rôles du site : **Journaliste**, **Journaliste certifié** et **Rédacteur en chef**. Ces comptes n'ont que les articles : un onglet Articles avec « Mes articles » (leurs articles et leur statut, comme l'espace journaliste), les articles publiés et, pour le rédacteur en chef, « À valider » (publier ou renvoyer en brouillon). L'accueil résume leurs articles. Notifications push : article à valider (rédacteur en chef), article publié ou renvoyé en brouillon (auteur). L'écriture d'articles se fait sur le site.
+
+## Liste des réservations par pages
+
+La liste (`src/app/reservation.tsx`) demande les réservations par pages de 20 (`page`, `page_size`) et charge la suite en approchant du bas, ou avec « Afficher plus » ; le compteur donne le total. Au retour sur l'écran, elle recharge ce qui était affiché (100 au plus). Un serveur plus ancien renvoie tout dans un tableau : l'app l'accepte (`src/pagination.ts`). L'accueil et le calendrier, qui n'envoient pas `page`, reçoivent toujours la liste entière.
 
 ## Notifications push
 
@@ -70,7 +74,7 @@ Le backend utilise `POST /api/reservations/push-tokens/` pour enregistrer un app
 npm test
 ```
 
-Les tests (`__tests__/`, Jest avec `jest-expo`) vérifient ce que chaque rôle voit : lecture du profil (`src/droits.ts`), onglets, menu latéral et bouton « + » (`src/navigation-droits.ts`), blocs de l'accueil (`src/home.ts`) et liens des notifications (`src/notification-links.ts`). Les réponses du serveur pour chaque rôle sont recopiées dans `__tests__/profils.ts` : si un droit change côté serveur (`lamarge/reservation/roles.py`), mettez ce fichier à jour. Ne mettez aucun test dans `src/app/` : Expo Router y prend chaque fichier pour un écran.
+Les tests (`__tests__/`, Jest avec `jest-expo`) vérifient ce que chaque rôle voit : lecture du profil (`src/droits.ts`), onglets, menu latéral et bouton « + » (`src/navigation-droits.ts`), blocs de l'accueil (`src/home.ts`), liens des notifications (`src/notification-links.ts`), statuts proposés (`src/statuts-reservation.ts`) et lecture des pages de la liste (`src/pagination.ts`). Les réponses du serveur pour chaque rôle sont recopiées dans `__tests__/profils.ts` : si un droit change côté serveur (`lamarge/reservation/roles.py`), mettez ce fichier à jour. Ne mettez aucun test dans `src/app/` : Expo Router y prend chaque fichier pour un écran.
 
 ## Mises à jour sans réinstaller (EAS Update)
 
