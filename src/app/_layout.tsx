@@ -37,10 +37,18 @@ export default function RootLayout() {
 
 function AppContent() {
   const {
+    accessToken,
     isRestoringSession,
     sessionRestoreFailed,
     retrySessionRestore,
+    profil,
+    profilLoadFailed,
+    retryProfilLoad,
+    signOut,
   } = useAuth();
+  // Connecté, droits pas encore connus : rien ne s'affiche avant, pour qu'un compte Production ne voie
+  // jamais, même un instant, les onglets de gestion.
+  const isLoadingProfil = accessToken !== null && profil === null;
 
   return (
     <NotificationProvider>
@@ -115,7 +123,7 @@ function AppContent() {
             <Tabs.Screen
               name="settings"
               options={{
-                title: "Reglages",
+                title: "Réglages",
                 tabBarIcon: ({ color, focused }) => (
                   <Settings
                     color={color}
@@ -131,6 +139,46 @@ function AppContent() {
             />
         </Tabs>
         <ToastHost />
+        {!isRestoringSession && !sessionRestoreFailed && isLoadingProfil ? (
+          <View
+            className="items-center justify-center bg-slate-950 px-6"
+            style={StyleSheet.absoluteFill}
+          >
+            {profilLoadFailed ? (
+              <>
+                <Text className="text-center text-base text-white">
+                  Impossible de charger les droits de votre compte.
+                </Text>
+                <Text className="mt-2 text-center text-slate-400">
+                  Vérifiez votre connexion Internet.
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  className="mt-5 min-h-12 justify-center rounded-xl bg-blue-600 px-5"
+                  onPress={retryProfilLoad}
+                >
+                  <Text className="font-semibold text-white">Réessayer</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  className="mt-3 min-h-12 justify-center rounded-xl px-5"
+                  onPress={signOut}
+                >
+                  <Text className="font-semibold text-slate-300">
+                    Se déconnecter
+                  </Text>
+                </Pressable>
+              </>
+            ) : (
+              <>
+                <ActivityIndicator color="#60a5fa" size="large" />
+                <Text className="mt-4 text-slate-300">
+                  Chargement de votre compte…
+                </Text>
+              </>
+            )}
+          </View>
+        ) : null}
         {isRestoringSession || sessionRestoreFailed ? (
           <View
             className="items-center justify-center bg-slate-950 px-6"
