@@ -97,8 +97,9 @@ function normalize(data: Partial<HomeSummary>): HomeSummary {
   };
 }
 
-/** Blocs que le compte n'a pas le droit de voir : jamais affichés, même si le serveur les envoie. */
-function withoutForbiddenBlocks(summary: HomeSummary, droits: Droits): HomeSummary {
+/** Blocs que le compte n'a pas le droit de voir : jamais affichés, même si le serveur les envoie.
+ * Testé dans __tests__/accueil-test.ts. */
+export function withoutForbiddenBlocks(summary: HomeSummary, droits: Droits): HomeSummary {
   const reservations = droits.reservations.voir;
   return {
     ...summary,

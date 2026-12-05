@@ -64,6 +64,55 @@ Les notifications distantes doivent être testées sur un appareil physique avec
 
 Le backend utilise `POST /api/reservations/push-tokens/` pour enregistrer un appareil et `DELETE` sur la même route pour le désinscrire. Le push est émis lors de `POST /api/reservations/transactions/`. L’environnement backend peut définir `EXPO_ACCESS_TOKEN` pour authentifier les requêtes à Expo Push Service ; cette variable est facultative.
 
+## Tests
+
+```bash
+npm test
+```
+
+Les tests (`__tests__/`, Jest avec `jest-expo`) vérifient ce que chaque rôle voit : lecture du profil (`src/droits.ts`), onglets, menu latéral et bouton « + » (`src/navigation-droits.ts`), blocs de l'accueil (`src/home.ts`) et liens des notifications (`src/notification-links.ts`). Les réponses du serveur pour chaque rôle sont recopiées dans `__tests__/profils.ts` : si un droit change côté serveur (`lamarge/reservation/roles.py`), mettez ce fichier à jour. Ne mettez aucun test dans `src/app/` : Expo Router y prend chaque fichier pour un écran.
+
+## Mises à jour sans réinstaller (EAS Update)
+
+Les builds `preview` et `production` (`eas.json`) reçoivent les nouvelles versions du code sans réinstaller l'APK. Au lancement, l'app télécharge en arrière-plan la dernière mise à jour de son canal, puis un bandeau propose « Redémarrer » (`src/components/update-banner.tsx`) ; sinon elle s'applique au lancement suivant. La version et la mise à jour reçue s'affichent en bas de **Réglages** : demandez-les quand quelqu'un signale un problème.
+
+Publier une mise à jour pour les téléphones qui ont le build de production :
+
+```bash
+eas update --channel production --environment production --message "Correction de …"
+```
+
+Pour essayer d'abord sur un build preview : `--channel preview --environment preview`.
+
+**Règle à respecter** (`runtimeVersion` : politique `appVersion`) : une mise à jour n'arrive qu'aux builds de la même `version` d'`app.json`. Tout changement natif (nouveau paquet avec du code natif, plugin dans `app.json`, icône, permission, nouvelle version du SDK Expo) demande d'augmenter `version` dans `app.json` et de refaire un build (`eas build --profile production --platform android`). Sinon, la mise à jour pourrait faire planter les builds plus anciens. Le code JavaScript, les textes et les styles passent par `eas update`.
+
+Les APK installés avant la version 1.1.0 n'ont pas ce mécanisme : il faut installer une fois le nouveau build.
+
+## Suivi des plantages (Sentry)
+
+Les erreurs et les plantages des builds partent vers Sentry (`src/suivi-erreurs.ts`), sans donnée personnelle : ni adresse IP, ni nom, ni courriel, ni capture d'écran ; seul le rôle du compte accompagne une erreur. Une erreur d'affichage montre un écran « Un problème est survenu » avec « Réessayer » au lieu d'un écran blanc. Tant que rien n'est configuré, le suivi est inactif et les builds se font normalement.
+
+Pour l'activer :
+
+1. Créer un compte et un projet « React Native » sur sentry.io (l'offre gratuite suffit pour commencer).
+2. Ajouter les variables au projet EAS, sur expo.dev (Project settings → Environment variables) ou en ligne de commande :
+
+   ```bash
+   eas env:create --name EXPO_PUBLIC_SENTRY_DSN --value "<DSN du projet>" --environment production --environment preview --visibility plaintext
+   eas env:create --name SENTRY_ORG --value "<organisation>" --environment production --environment preview --visibility plaintext
+   eas env:create --name SENTRY_PROJECT --value "<projet>" --environment production --environment preview --visibility plaintext
+   eas env:create --name SENTRY_AUTH_TOKEN --value "<jeton>" --environment production --environment preview --visibility sensitive
+   ```
+
+3. Retirer `SENTRY_DISABLE_AUTO_UPLOAD` des profils `preview` et `production` d'`eas.json`. Le build enverra alors ses cartes des sources à Sentry, pour que les erreurs montrent les bonnes lignes du code. Tant qu'elle est là, cette variable évite qu'un build échoue faute de jeton.
+4. Refaire un build. Après chaque `eas update`, envoyer aussi les cartes des sources de la mise à jour :
+
+   ```bash
+   eas env:exec production "npx sentry-expo-upload-sourcemaps dist"
+   ```
+
+Sur le web (aperçu local), ni Sentry ni `expo-updates` ne sont chargés : les fichiers `.web.ts` (`src/suivi-erreurs.web.ts`, `src/version-app.web.ts`, `src/components/update-banner.web.tsx`) les remplacent. Les importer dans le bundle web faisait manquer de mémoire à Metro. Faites de même pour tout nouveau paquet réservé aux téléphones.
+
 ## Get a fresh project
 
 When you're ready, run:

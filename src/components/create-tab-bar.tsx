@@ -5,17 +5,8 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Animated, Easing, Pressable, StyleSheet, Text, type StyleProp, type ViewStyle, View } from "react-native";
 
 import { useDroits } from "@/context/auth-context";
-import { type Droits, estRedactionSeulement } from "@/droits";
-
-/** Onglets du bas, chacun avec le droit qui l'affiche (lamarge/docs/PLAN_ROLES.md). La rédaction a l'onglet
- * Articles à la place des réservations ; ailleurs, les articles restent dans le menu latéral. */
-const tabRoutes: Record<string, (droits: Droits) => boolean> = {
-  index: () => true,
-  reservation: (droits) => droits.reservations.voir,
-  articles: (droits) => estRedactionSeulement(droits),
-  transaction: (droits) => droits.transactions.voir,
-  settings: () => true,
-};
+// Onglets et créations permis selon les droits du compte (règles testées dans __tests__/).
+import { creationsPermises, ongletVisible } from "@/navigation-droits";
 
 type CreateHref = "/create/Evenement" | "/createReservation" | "/CreateTransactionScreen";
 
@@ -23,13 +14,14 @@ export function CreateTabBar({ descriptors, insets, navigation, state }: BottomT
   const droits = useDroits();
   const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
   const [menuProgress] = useState(() => new Animated.Value(0));
-  const routes = state.routes.filter((route) => tabRoutes[route.name]?.(droits));
+  const routes = state.routes.filter((route) => ongletVisible(route.name, droits));
   const currentRoute = state.routes[state.index];
   // Le bouton « + » ne propose que les créations permises ; il disparaît s'il n'y en a aucune.
-  const canCreateEvent = droits.evenements.ajouter;
-  const canCreateReservation = droits.reservations.ajouter;
-  const canCreateTransaction = droits.transactions.ajouter;
-  const hasCreateAction = canCreateEvent || canCreateReservation || canCreateTransaction;
+  const creations = creationsPermises(droits);
+  const canCreateEvent = creations.evenement;
+  const canCreateReservation = creations.reservation;
+  const canCreateTransaction = creations.transaction;
+  const hasCreateAction = !creations.aucune;
 
   useEffect(() => {
     Animated.timing(menuProgress, {

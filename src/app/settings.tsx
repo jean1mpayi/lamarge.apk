@@ -4,6 +4,7 @@ import { Pressable, Switch, Text, View } from "react-native";
 import { appToast, getApiErrorMessage } from "@/components/toast";
 import { useAuth } from "@/context/auth-context";
 import { useNotifications } from "@/context/notification-context";
+import { versionLabel } from "@/version-app";
 import { useState } from "react";
 
 export default function SettingsScreen() {
@@ -139,6 +140,9 @@ export default function SettingsScreen() {
           <Text className="font-semibold text-rose-300">Se déconnecter</Text>
         </Pressable>
     </View>
+      <Text className="mt-6 text-center text-xs text-slate-500">
+        {versionLabel()}
+      </Text>
     </View>
   );
 }

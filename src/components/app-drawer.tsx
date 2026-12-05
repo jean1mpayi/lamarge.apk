@@ -22,7 +22,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth, useDroits } from "@/context/auth-context";
 import { useNotifications } from "@/context/notification-context";
-import type { Droits } from "@/droits";
+import { MENU } from "@/navigation-droits";
 
 /** Entrées du menu, chacune avec le droit qui l'affiche (lamarge/docs/PLAN_ROLES.md). */
 const menuItems = [
@@ -31,35 +31,35 @@ const menuItems = [
     description: "Liste des réservations",
     href: "/reservation" as const,
     Icon: CalendarDays,
-    visible: (droits: Droits) => droits.reservations.voir,
+    visible: MENU["/reservation"],
   },
   {
     label: "Articles",
     description: "Publications, suivi et validation",
     href: "/articles" as const,
     Icon: FileText,
-    visible: (droits: Droits) => droits.articles.voir,
+    visible: MENU["/articles"],
   },
   {
     label: "Événements",
     description: "Agenda des événements",
     href: "/evenements" as const,
     Icon: Ticket,
-    visible: (droits: Droits) => droits.evenements.voir,
+    visible: MENU["/evenements"],
   },
   {
     label: "Transactions",
     description: "Liste des transactions",
     href: "/transaction" as const,
     Icon: ReceiptText,
-    visible: (droits: Droits) => droits.transactions.voir,
+    visible: MENU["/transaction"],
   },
   {
     label: "Réglages",
     description: "Préférences du compte",
     href: "/settings" as const,
     Icon: Settings,
-    visible: () => true,
+    visible: MENU["/settings"],
   },
 ];
 

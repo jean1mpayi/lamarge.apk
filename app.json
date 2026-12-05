@@ -2,7 +2,13 @@
   "expo": {
     "name": "La Marge",
     "slug": "reservation",
-    "version": "1.0.1",
+    "version": "1.1.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/12f17696-ae7d-4c56-a24b-69f3797f3407"
+    },
     "orientation": "portrait",
     "icon": "./assets/images/logo/android-chrome-512x512.png",
     "scheme": "reservation",
@@ -47,7 +53,14 @@
           "color": "#C72C54"
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "@sentry/react-native/expo",
+        {
+          "url": "https://sentry.io/",
+          "note": "Organisation, projet et clé : variables SENTRY_ORG, SENTRY_PROJECT et SENTRY_AUTH_TOKEN sur EAS (README, Suivi des plantages)."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

@@ -1,11 +1,20 @@
+// En premier : le suivi des plantages attrape aussi les erreurs du démarrage.
+import {
+  definirRole,
+  envelopperRacine,
+  signalerErreur,
+  suivreNavigation,
+} from "@/suivi-erreurs";
+
 import "../global.css";
 
 import { AppDrawer } from "@/components/app-drawer";
 import { CreateTabBar } from "@/components/create-tab-bar";
 import { ToastHost } from "@/components/toast";
+import { UpdateBanner } from "@/components/update-banner";
 import { AuthProvider, useAuth } from "@/context/auth-context";
 import { NotificationProvider } from "@/context/notification-context";
-import { Tabs } from "expo-router";
+import { type ErrorBoundaryProps, Tabs, useNavigationContainerRef } from "expo-router";
 import {
   CalendarPlus,
   FileText,
@@ -13,6 +22,7 @@ import {
   ReceiptText,
   Settings,
 } from "lucide-react-native";
+import { useEffect } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -23,7 +33,13 @@ import {
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
-export default function RootLayout() {
+function RootLayout() {
+  // Écrans parcourus avant une erreur, joints à son rapport (src/suivi-erreurs.ts).
+  const navigationRef = useNavigationContainerRef();
+  useEffect(() => {
+    if (navigationRef) suivreNavigation(navigationRef);
+  }, [navigationRef]);
+
   return (
     <AuthProvider>
       <SafeAreaProvider>
@@ -33,6 +49,33 @@ export default function RootLayout() {
         </KeyboardProvider>
       </SafeAreaProvider>
     </AuthProvider>
+  );
+}
+
+export default envelopperRacine(RootLayout);
+
+/** Erreur d'affichage : écran de secours au lieu d'un écran blanc ; l'erreur part au suivi des plantages. */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => {
+    signalerErreur(error);
+  }, [error]);
+
+  return (
+    <View className="flex-1 items-center justify-center bg-slate-950 px-6">
+      <Text className="text-center text-lg font-bold text-white">
+        Un problème est survenu
+      </Text>
+      <Text className="mt-2 text-center leading-5 text-slate-400">
+        L’écran n’a pas pu s’afficher. Réessayez ; si cela recommence, fermez puis rouvrez l’app.
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        className="mt-5 min-h-12 justify-center rounded-xl bg-blue-600 px-5"
+        onPress={() => void retry()}
+      >
+        <Text className="font-semibold text-white">Réessayer</Text>
+      </Pressable>
+    </View>
   );
 }
 
@@ -50,6 +93,11 @@ function AppContent() {
   // Connecté, droits pas encore connus : rien ne s'affiche avant, pour qu'un compte Production ne voie
   // jamais, même un instant, les onglets de gestion.
   const isLoadingProfil = accessToken !== null && profil === null;
+  const role = profil?.role ?? null;
+
+  useEffect(() => {
+    definirRole(role);
+  }, [role]);
 
   return (
     <NotificationProvider>
@@ -153,6 +201,7 @@ function AppContent() {
             />
         </Tabs>
         <ToastHost />
+        <UpdateBanner />
         {!isRestoringSession && !sessionRestoreFailed && isLoadingProfil ? (
           <View
             className="items-center justify-center bg-slate-950 px-6"
