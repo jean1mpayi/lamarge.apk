@@ -1,7 +1,7 @@
 /** Carte « Soldes des comptes » de l'accueil, soldes masqués tant que le code n'a pas été vérifié. */
 import { router } from "expo-router";
 import { ChevronRight, Eye, EyeOff } from "lucide-react-native";
-import { Text, View } from "react-native";
+import { ActivityIndicator, Text, View } from "react-native";
 
 import { tabular } from "@/components/home-ui";
 import { PressableScale } from "@/components/pressable-scale";
@@ -11,11 +11,19 @@ import type { HomeCompte } from "@/home";
 type Props = {
   comptes: HomeCompte[] | null;
   isVisible: boolean;
+  /** Vérification en cours (empreinte, serveur). */
+  isBusy?: boolean;
   onToggle: () => void;
   showTransactionsLink: boolean;
 };
 
-export function BalancesCard({ comptes, isVisible, onToggle, showTransactionsLink }: Props) {
+export function BalancesCard({
+  comptes,
+  isVisible,
+  isBusy = false,
+  onToggle,
+  showTransactionsLink,
+}: Props) {
   return (
     <View className="rounded-[28px] bg-blue-600 p-5">
       <View className="flex-row items-center justify-between">
@@ -25,11 +33,19 @@ export function BalancesCard({ comptes, isVisible, onToggle, showTransactionsLin
         <PressableScale
           accessibilityLabel={isVisible ? "Masquer les soldes" : "Afficher les soldes"}
           accessibilityRole="button"
+          accessibilityState={{ busy: isBusy }}
           className="h-11 w-11 items-center justify-center rounded-full bg-white/15"
+          disabled={isBusy}
           hitSlop={6}
           onPress={onToggle}
         >
-          {isVisible ? <EyeOff color="#ffffff" size={20} /> : <Eye color="#ffffff" size={20} />}
+          {isBusy ? (
+            <ActivityIndicator color="#ffffff" />
+          ) : isVisible ? (
+            <EyeOff color="#ffffff" size={20} />
+          ) : (
+            <Eye color="#ffffff" size={20} />
+          )}
         </PressableScale>
       </View>
 

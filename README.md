@@ -41,6 +41,18 @@ La **rédaction** reprend les rôles du site : **Journaliste**, **Journaliste ce
 
 La liste (`src/app/reservation.tsx`, chargement dans `src/use-reservation-list.ts`, filtres dans `src/reservation-list.ts`) demande les réservations par pages de 20 (`page`, `page_size`) et charge la suite en approchant du bas, ou avec « Afficher plus » ; le compteur donne le total. Au retour sur l'écran, elle recharge ce qui était affiché (100 au plus). Un serveur plus ancien renvoie tout dans un tableau : l'app l'accepte (`src/pagination.ts`). L'accueil et le calendrier, qui n'envoient pas `page`, reçoivent toujours la liste entière.
 
+## Ajouter un tournage à l'agenda
+
+Sur la fiche d'une réservation, « Ajouter à l'agenda » ouvre l'agenda du téléphone avec le tournage prérempli : titre, début à l'heure de Kinshasa (juste même si le téléphone est réglé sur un autre fuseau), deux heures de durée, domaine, catégorie et téléphone du client en notes. La personne choisit l'agenda, ajuste et enregistre. Le bouton n'apparaît pas pour une réservation annulée, un tournage terminé, ni sur le web (`src/agenda-tournage.ts`, `src/agenda.ts`).
+
+Aucune permission n'est demandée : le formulaire du système suffit sur Android et sur iOS 17 et plus (avant iOS 17, iOS demande l'accès une fois). C'est pourquoi l'app utilise `createEventInCalendarAsync` de `expo-calendar/legacy` : la nouvelle API d'Expo demande l'accès à l'agenda rien que pour ouvrir ce formulaire. Les permissions READ_CALENDAR et WRITE_CALENDAR, ajoutées par le plugin, sont retirées de l'APK (`android.blockedPermissions` dans `app.json`). Si une version d'Expo supprime `expo-calendar/legacy`, passer à `calendar.addEventWithForm()`.
+
+## Soldes avec l'empreinte
+
+Quand le téléphone a une empreinte (ou Face ID) enregistrée, la fenêtre du code PIN des soldes propose « Utiliser l'empreinte digitale la prochaine fois ». Si la personne l'active, le code accepté par le serveur est gardé dans le stockage chiffré du téléphone (Keychain, Keystore). Ensuite, « Afficher les soldes » demande l'empreinte, puis envoie ce code au serveur, qui le vérifie comme d'habitude. Seule une biométrie forte est acceptée, sans repli sur le code de verrouillage du téléphone : « Saisir le code » ou un échec ramène au code PIN.
+
+Le code mémorisé est effacé à la déconnexion, au changement de compte, si l'accès est retiré, et quand le serveur le refuse (code des soldes changé : l'app demande le nouveau). Dans **Réglages**, « Soldes avec l'empreinte » permet de couper la fonction sur ce téléphone. Code : `src/use-soldes-proteges.ts`, `src/biometrie.ts`, règles testées dans `src/soldes-biometrie.ts`.
+
 ## Notifications push
 
 Dans **Réglages**, « Types de notifications » permet de couper ou rétablir chaque type que le compte reçoit : nouvelles réservations, rappels de tournage, rappels de publication, transactions, articles à valider, décisions sur mes articles (selon les droits du compte). Le réglage vaut pour le compte, sur tous ses téléphones ; un type coupé n'arrive plus en alerte mais reste dans la liste des notifications. C'est le serveur qui décide à l'envoi (`GET` et `PATCH api/reservations/notifications/preferences/`, `src/preferences-notifications.ts`).
@@ -76,7 +88,7 @@ Le backend utilise `POST /api/reservations/push-tokens/` pour enregistrer un app
 npm test
 ```
 
-Les tests (`__tests__/`, Jest avec `jest-expo`) vérifient ce que chaque rôle voit : lecture du profil (`src/droits.ts`), onglets, menu latéral et bouton « + » (`src/navigation-droits.ts`), blocs de l'accueil (`src/home.ts`), liens des notifications (`src/notification-links.ts`), statuts proposés (`src/statuts-reservation.ts`), lecture des pages et filtres de la liste (`src/pagination.ts`, `src/reservation-list.ts`), types de notifications (`src/preferences-notifications.ts`) et contrôle du formulaire d'événement (`src/event-form.ts`). Les réponses du serveur pour chaque rôle sont recopiées dans `__tests__/profils.ts` : si un droit change côté serveur (`lamarge/reservation/roles.py`), mettez ce fichier à jour. Ne mettez aucun test dans `src/app/` : Expo Router y prend chaque fichier pour un écran. Pour la même raison, les écrans restent minces : la logique va dans un module de `src/` (testable), les morceaux d'interface dans `src/components/`.
+Les tests (`__tests__/`, Jest avec `jest-expo`) vérifient ce que chaque rôle voit : lecture du profil (`src/droits.ts`), onglets, menu latéral et bouton « + » (`src/navigation-droits.ts`), blocs de l'accueil (`src/home.ts`), liens des notifications (`src/notification-links.ts`), statuts proposés (`src/statuts-reservation.ts`), lecture des pages et filtres de la liste (`src/pagination.ts`, `src/reservation-list.ts`), types de notifications (`src/preferences-notifications.ts`) contrôle du formulaire d'événement (`src/event-form.ts`), événement d'agenda d'un tournage (`src/agenda-tournage.ts`) et soldes avec l'empreinte (`src/soldes-biometrie.ts`). Les réponses du serveur pour chaque rôle sont recopiées dans `__tests__/profils.ts` : si un droit change côté serveur (`lamarge/reservation/roles.py`), mettez ce fichier à jour. Ne mettez aucun test dans `src/app/` : Expo Router y prend chaque fichier pour un écran. Pour la même raison, les écrans restent minces : la logique va dans un module de `src/` (testable), les morceaux d'interface dans `src/components/`.
 
 ## Mises à jour sans réinstaller (EAS Update)
 
@@ -92,7 +104,7 @@ Pour essayer d'abord sur un build preview : `--channel preview --environment pre
 
 **Règle à respecter** (`runtimeVersion` : politique `appVersion`) : une mise à jour n'arrive qu'aux builds de la même `version` d'`app.json`. Tout changement natif (nouveau paquet avec du code natif, plugin dans `app.json`, icône, permission, nouvelle version du SDK Expo) demande d'augmenter `version` dans `app.json` et de refaire un build (`eas build --profile production --platform android`). Sinon, la mise à jour pourrait faire planter les builds plus anciens. Le code JavaScript, les textes et les styles passent par `eas update`.
 
-Les APK installés avant la version 1.1.0 n'ont pas ce mécanisme : il faut installer une fois le nouveau build.
+Les APK installés avant la version 1.1.0 n'ont pas ce mécanisme : il faut installer une fois le nouveau build. La version 1.2.0 ajoute deux modules natifs (`expo-calendar`, `expo-local-authentication`) : l'agenda et l'empreinte n'arrivent qu'avec un nouveau build 1.2.0, pas par `eas update` aux APK 1.1.0.
 
 ## Suivi des plantages (Sentry)
 
@@ -117,7 +129,7 @@ Pour l'activer :
    eas env:exec production "npx sentry-expo-upload-sourcemaps dist"
    ```
 
-Sur le web (aperçu local), ni Sentry ni `expo-updates` ne sont chargés : les fichiers `.web.ts` (`src/suivi-erreurs.web.ts`, `src/version-app.web.ts`, `src/components/update-banner.web.tsx`) les remplacent. Les importer dans le bundle web faisait manquer de mémoire à Metro. Faites de même pour tout nouveau paquet réservé aux téléphones.
+Sur le web (aperçu local), ni Sentry, ni `expo-updates`, ni l'agenda, ni la biométrie ne sont chargés : les fichiers `.web.ts` (`src/suivi-erreurs.web.ts`, `src/version-app.web.ts`, `src/components/update-banner.web.tsx`, `src/agenda.web.ts`, `src/biometrie.web.ts`) les remplacent. Les importer dans le bundle web faisait manquer de mémoire à Metro. Faites de même pour tout nouveau paquet réservé aux téléphones.
 
 ## Get a fresh project
 

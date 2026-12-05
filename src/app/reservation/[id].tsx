@@ -1,6 +1,6 @@
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { MessageCircle, Ticket } from "lucide-react-native";
+import { CalendarPlus, MessageCircle, Ticket } from "lucide-react-native";
 import {
   ActivityIndicator,
   Linking,
@@ -11,6 +11,8 @@ import {
   View,
 } from "react-native";
 
+import { agendaDisponible, ajouterALAgenda } from "@/agenda";
+import { evenementTournage } from "@/agenda-tournage";
 import api from "@/api";
 import { appToast, getApiErrorMessage } from "@/components/toast";
 import { useAcces, useAuth, useDroits } from "@/context/auth-context";
@@ -165,6 +167,30 @@ function ReservationDetailContent() {
     typeOptions,
   );
   const whatsappLink = whatsappUrl(reservation.phone_number);
+  // Ni sur le web, ni pour un tournage annulé ou déjà passé.
+  const evenementAgenda = agendaDisponible
+    ? evenementTournage(reservation, { typeLabel })
+    : null;
+
+  const addToAgenda = async () => {
+    if (!evenementAgenda) return;
+    try {
+      const resultat = await ajouterALAgenda(evenementAgenda);
+      if (resultat === "enregistre") {
+        appToast.success({ title: "Tournage ajouté à l’agenda" });
+      } else if (resultat === "refuse") {
+        appToast.warning({
+          title: "Agenda inaccessible",
+          message: "Autorisez l’accès à l’agenda dans les réglages du téléphone.",
+        });
+      }
+    } catch {
+      appToast.error({
+        title: "Agenda indisponible",
+        message: "L’agenda du téléphone n’a pas pu s’ouvrir.",
+      });
+    }
+  };
 
   const openWhatsapp = async () => {
     if (!whatsappLink) return;
@@ -243,6 +269,18 @@ function ReservationDetailContent() {
             </Pressable>
           ) : null}
         </View>
+
+        {evenementAgenda ? (
+          <Pressable
+            accessibilityHint="Ouvre l’agenda du téléphone avec le tournage prérempli"
+            accessibilityRole="button"
+            className="min-h-12 flex-row items-center justify-center gap-2 rounded-xl border border-slate-700 px-4 py-3 active:bg-slate-800"
+            onPress={() => void addToAgenda()}
+          >
+            <CalendarPlus color="#93c5fd" size={18} />
+            <Text className="font-semibold text-blue-200">Ajouter à l’agenda</Text>
+          </Pressable>
+        ) : null}
 
         <View className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
           <Text className="text-sm font-medium text-slate-400">

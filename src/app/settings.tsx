@@ -2,6 +2,7 @@ import { Redirect, router } from "expo-router";
 import { Pressable, ScrollView, Switch, Text, View } from "react-native";
 
 import { NotificationTypes } from "@/components/notification-types";
+import { SoldesBiometrieReglage } from "@/components/soldes-biometrie-reglage";
 import { appToast, getApiErrorMessage } from "@/components/toast";
 import { useAuth } from "@/context/auth-context";
 import { useNotifications } from "@/context/notification-context";
@@ -116,6 +117,8 @@ export default function SettingsScreen() {
       </View>
 
       <NotificationTypes />
+
+      <SoldesBiometrieReglage />
 
       <View className="mt-6 rounded-3xl border border-slate-800 bg-slate-900 p-5">
         <Text className="text-base font-bold text-white">Session</Text>

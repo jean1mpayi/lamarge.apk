@@ -1,7 +1,7 @@
 /**
- * Accueil : soldes (src/components/balances-card.tsx, code PIN : balance-pin-modal.tsx), tournages, chaîne de
- * production, choses à traiter, articles et dernières transactions, selon les droits du compte. Données :
- * src/home.ts ; briques d'interface : src/components/home-ui.tsx.
+ * Accueil : soldes (src/components/balances-card.tsx ; empreinte ou code PIN : src/use-soldes-proteges.ts),
+ * tournages, chaîne de production, choses à traiter, articles et dernières transactions, selon les droits du
+ * compte. Données : src/home.ts ; briques d'interface : src/components/home-ui.tsx.
  */
 import { Redirect, router, useFocusEffect } from "expo-router";
 import {
@@ -49,6 +49,7 @@ import {
   PRODUCTION_STAGES,
   UPCOMING_DAYS,
 } from "@/home";
+import { useSoldesProteges } from "@/use-soldes-proteges";
 
 function greeting(now: Date) {
   const hour = now.getHours();
@@ -64,8 +65,11 @@ export default function HomeScreen() {
   const [isOffline, setIsOffline] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [now, setNow] = useState(() => new Date());
-  const [isBalanceVisible, setIsBalanceVisible] = useState(false);
-  const [isPinModalVisible, setIsPinModalVisible] = useState(false);
+  const soldes = useSoldesProteges((comptes) =>
+    setSummary((current) => (current ? { ...current, comptes } : current)),
+  );
+  const { masquer: masquerSoldes } = soldes;
+  const isBalanceVisible = soldes.isVisible;
 
   const loadHome = useCallback(async (isActive: () => boolean) => {
     const result = await loadHomeSummary(droits);
@@ -86,23 +90,15 @@ export default function HomeScreen() {
       return () => {
         isActive = false;
         // Les soldes se masquent à nouveau dès qu'on quitte l'accueil.
-        setIsBalanceVisible(false);
+        masquerSoldes();
       };
-    }, [accessToken, hasProfil, loadHome]),
+    }, [accessToken, hasProfil, loadHome, masquerSoldes]),
   );
 
   const refresh = async () => {
     setIsRefreshing(true);
     await loadHome(() => true);
     setIsRefreshing(false);
-  };
-
-  const toggleBalance = () => {
-    if (isBalanceVisible) {
-      setIsBalanceVisible(false);
-      return;
-    }
-    setIsPinModalVisible(true);
   };
 
   if (isRestoringSession) return null;
@@ -223,8 +219,9 @@ export default function HomeScreen() {
         {droits.soldes ? (
           <BalancesCard
             comptes={comptes}
+            isBusy={soldes.isChecking}
             isVisible={isBalanceVisible}
-            onToggle={toggleBalance}
+            onToggle={soldes.toggle}
             showTransactionsLink={droits.transactions.voir}
           />
         ) : null}
@@ -469,15 +466,7 @@ export default function HomeScreen() {
         ) : null}
       </ScrollView>
 
-      <BalancePinModal
-        onClose={() => setIsPinModalVisible(false)}
-        onVerified={(nextComptes) => {
-          setSummary((current) => (current ? { ...current, comptes: nextComptes } : current));
-          setIsBalanceVisible(true);
-          setIsPinModalVisible(false);
-        }}
-        visible={isPinModalVisible}
-      />
+      <BalancePinModal {...soldes.pinModal} />
     </>
   );
 }

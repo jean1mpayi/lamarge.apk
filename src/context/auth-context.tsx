@@ -14,6 +14,7 @@ import {
   saveAuthTokens,
   subscribeToAccessToken,
 } from "@/auth-storage";
+import { oublierCode } from "@/biometrie";
 import { appToast } from "@/components/toast";
 import {
   clearCachedProfil,
@@ -103,6 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           message: "Ce compte n’a plus accès à l’application de La Marge.",
         });
         void clearCachedProfil();
+        void oublierCode();
         void clearAuthTokens();
         return;
       }
@@ -152,11 +154,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     applyProfil(null);
     setProfilLoadFailed(false);
     await clearCachedProfil();
+    // Le code des soldes mémorisé pour l'empreinte ne passe pas d'un compte à l'autre.
+    await oublierCode();
     await saveAuthTokens(newAccessToken, refreshToken);
   };
 
   const signOut = () => {
     void clearCachedProfil();
+    void oublierCode();
     void clearAuthTokens();
   };
 
