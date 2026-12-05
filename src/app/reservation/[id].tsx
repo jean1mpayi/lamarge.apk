@@ -1,5 +1,5 @@
 import { Redirect, router, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { MessageCircle, Ticket } from "lucide-react-native";
 import {
   ActivityIndicator,
@@ -73,27 +73,27 @@ function ReservationDetailContent() {
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const loadReservation = useCallback(async () => {
-    if (!accessToken || !reservationId) return;
-
-    try {
-      const response = await api.get<Reservation>(
-        `reservations/${reservationId}/`,
-        {
-          headers: { Authorization: `Bearer ${accessToken}` },
-        },
-      );
-      setReservation(response.data);
-    } catch {
-      setError("Impossible de charger cette réservation.");
-    } finally {
-      setIsLoading(false);
-    }
-  }, [accessToken, reservationId]);
-
   useEffect(() => {
-    void loadReservation();
-  }, [loadReservation]);
+    if (!accessToken || !reservationId) return;
+    // La réponse d'une fiche quittée (ou d'un autre identifiant) n'écrase pas l'affichage.
+    let isActive = true;
+    api
+      .get<Reservation>(`reservations/${reservationId}/`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      })
+      .then((response) => {
+        if (isActive) setReservation(response.data);
+      })
+      .catch(() => {
+        if (isActive) setError("Impossible de charger cette réservation.");
+      })
+      .finally(() => {
+        if (isActive) setIsLoading(false);
+      });
+    return () => {
+      isActive = false;
+    };
+  }, [accessToken, reservationId]);
 
   const updateStatus = async (status: string) => {
     if (!accessToken || !reservationId) return;

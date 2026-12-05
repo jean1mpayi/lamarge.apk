@@ -1,142 +1,53 @@
+/**
+ * Création d'un événement. Valeurs de départ, contrôle et corps envoyé : src/event-form.ts ; champs :
+ * src/components/event-form-fields.tsx.
+ */
 import DateTimePicker, {
   type DateTimePickerChangeEvent,
 } from "@react-native-community/datetimepicker";
 import * as ImagePicker from "expo-image-picker";
 import { Redirect, router } from "expo-router";
 import { ImagePlus, Trash2 } from "lucide-react-native";
-import { type ReactNode, useState } from "react";
-import {
-  ActivityIndicator,
-  Image,
-  Platform,
-  Pressable,
-  Switch,
-  Text,
-  TextInput,
-  type TextInputProps,
-  View,
-} from "react-native";
+import { useState } from "react";
+import { ActivityIndicator, Image, Platform, Pressable, Text, View } from "react-native";
 
 import api from "@/api";
+import {
+  Choices,
+  DateTimeRow,
+  Field,
+  FormSection,
+  Input,
+  PickerButton,
+  ToggleRow,
+} from "@/components/event-form-fields";
+import { FormScrollView } from "@/components/form-scroll-view";
 import { appToast } from "@/components/toast";
 import { useAcces, useAuth } from "@/context/auth-context";
-import { FormScrollView } from "@/components/form-scroll-view";
+import {
+  addHours,
+  buildEventFormData,
+  combine,
+  defaultStart,
+  type EventForm,
+  eventFormProblem,
+  initialForm,
+  SUMMARY_MAX,
+} from "@/event-form";
 import {
   EVENTS_ENDPOINT,
   eventCategories,
   eventCurrencies,
   eventsApiErrorMessage,
   eventStatuses,
-  formatShortDate,
   formatTime,
-  type EventCategory,
-  type EventCurrency,
-  type EventStatus,
   type Evenement,
 } from "@/events";
-
-type EventForm = {
-  title: string;
-  category: EventCategory;
-  summary: string;
-  description: string;
-  artists: string;
-  venue_name: string;
-  address: string;
-  city: string;
-  map_url: string;
-  is_free: boolean;
-  price_from: string;
-  currency: EventCurrency;
-  booking_url: string;
-  booking_label: string;
-  status: EventStatus;
-  organizer: string;
-  contact_phone: string;
-  contact_email: string;
-  age_restriction: string;
-  is_published: boolean;
-  is_featured: boolean;
-};
 
 type PickerTarget = {
   field: "start" | "end" | "doors";
   mode: "date" | "time";
 } | null;
-
-const initialForm: EventForm = {
-  title: "",
-  category: "concert",
-  summary: "",
-  description: "",
-  artists: "",
-  venue_name: "",
-  address: "",
-  city: "Kinshasa",
-  map_url: "",
-  is_free: false,
-  price_from: "",
-  currency: "USD",
-  booking_url: "",
-  booking_label: "Réserver",
-  status: "scheduled",
-  organizer: "",
-  contact_phone: "",
-  contact_email: "",
-  age_restriction: "",
-  is_published: true,
-  is_featured: false,
-};
-
-const SUMMARY_MAX = 300;
-const urlPattern = /^https?:\/\/\S+\.\S+$/i;
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const pricePattern = /^\d{1,8}(\.\d{1,2})?$/;
-
-function defaultStart() {
-  const date = new Date();
-  date.setDate(date.getDate() + 7);
-  date.setHours(20, 0, 0, 0);
-  return date;
-}
-
-function addHours(date: Date, hours: number) {
-  return new Date(date.getTime() + hours * 3_600_000);
-}
-
-/** Remplace la date OU l'heure de `base` par celle choisie. */
-function combine(base: Date, picked: Date, mode: "date" | "time") {
-  const result = new Date(base);
-  if (mode === "date") {
-    result.setFullYear(picked.getFullYear(), picked.getMonth(), picked.getDate());
-  } else {
-    result.setHours(picked.getHours(), picked.getMinutes(), 0, 0);
-  }
-  return result;
-}
-
-function joinWithEt(items: string[]) {
-  if (items.length <= 1) return items.join("");
-  return `${items.slice(0, -1).join(", ")} et ${items[items.length - 1]}`;
-}
-
-function appendImage(
-  formData: FormData,
-  field: string,
-  asset: ImagePicker.ImagePickerAsset,
-) {
-  const filename = asset.fileName ?? `${field}.jpg`;
-  if (Platform.OS === "web" && asset.file) {
-    formData.append(field, asset.file, filename);
-    return;
-  }
-
-  formData.append(field, {
-    uri: asset.uri,
-    name: filename,
-    type: asset.mimeType ?? "image/jpeg",
-  } as unknown as Blob);
-}
 
 export default function CreateEventScreen() {
   const { accessToken, isRestoringSession } = useAuth();
@@ -241,77 +152,12 @@ export default function CreateEventScreen() {
     ) : null;
 
   const handleCreate = async () => {
-    const missing = [
-      !form.title.trim() && "le titre",
-      !image && "l’image",
-      !startsAt && "la date de début",
-      !form.venue_name.trim() && "le lieu",
-    ].filter((item): item is string => Boolean(item));
-    if (missing.length > 0 || !image || !startsAt) {
-      appToast.warning({
-        title: "Formulaire incomplet",
-        message: `Ajoutez ${joinWithEt(missing)}.`,
-      });
+    const problem = eventFormProblem(form, image !== null, { startsAt, endsAt, doorsOpenAt });
+    if (problem || !image || !startsAt) {
+      if (problem) appToast.warning(problem);
       return;
     }
-
-    const warn = (title: string, message: string) => {
-      appToast.warning({ title, message });
-    };
-    if (endsAt && endsAt.getTime() < startsAt.getTime()) {
-      warn("Dates incohérentes", "La fin doit être après le début.");
-      return;
-    }
-    const price = form.price_from.trim().replace(",", ".");
-    if (!form.is_free && price && !pricePattern.test(price)) {
-      warn("Prix invalide", "Saisissez un montant positif, par ex. 15 ou 12.50.");
-      return;
-    }
-    for (const [value, label] of [
-      [form.map_url, "Lien de la carte"],
-      [form.booking_url, "Lien de réservation"],
-    ] as const) {
-      if (value.trim() && !urlPattern.test(value.trim())) {
-        warn("Lien invalide", `${label} : commencez par https://`);
-        return;
-      }
-    }
-    if (form.contact_email.trim() && !emailPattern.test(form.contact_email.trim())) {
-      warn("E-mail invalide", "Vérifiez l’adresse e-mail de contact.");
-      return;
-    }
-    const age = form.age_restriction.trim();
-    if (age && !/^\d{1,2}$/.test(age)) {
-      warn("Âge invalide", "Saisissez un âge minimum entre 0 et 99.");
-      return;
-    }
-
-    const formData = new FormData();
-    formData.append("title", form.title.trim());
-    formData.append("category", form.category);
-    formData.append("summary", form.summary.trim());
-    formData.append("description", form.description.trim());
-    formData.append("artists", form.artists.trim());
-    appendImage(formData, "image", image);
-    formData.append("starts_at", startsAt.toISOString());
-    if (endsAt) formData.append("ends_at", endsAt.toISOString());
-    if (doorsOpenAt) formData.append("doors_open_at", formatTime(doorsOpenAt));
-    formData.append("venue_name", form.venue_name.trim());
-    formData.append("address", form.address.trim());
-    formData.append("city", form.city.trim() || "Kinshasa");
-    formData.append("map_url", form.map_url.trim());
-    formData.append("is_free", String(form.is_free));
-    if (!form.is_free && price) formData.append("price_from", price);
-    formData.append("currency", form.currency);
-    formData.append("booking_url", form.booking_url.trim());
-    formData.append("booking_label", form.booking_label.trim() || "Réserver");
-    formData.append("status", form.status);
-    formData.append("organizer", form.organizer.trim());
-    formData.append("contact_phone", form.contact_phone.trim());
-    formData.append("contact_email", form.contact_email.trim());
-    if (age) formData.append("age_restriction", age);
-    formData.append("is_published", String(form.is_published));
-    formData.append("is_featured", String(form.is_featured));
+    const formData = buildEventFormData(form, image, startsAt, { endsAt, doorsOpenAt });
 
     setIsSubmitting(true);
     try {
@@ -367,7 +213,7 @@ export default function CreateEventScreen() {
         </Pressable>
       </View>
 
-      <Section title="Présentation">
+      <FormSection title="Présentation">
         <Field label="Titre *">
           <Input
             editable={!disabled}
@@ -419,9 +265,9 @@ export default function CreateEventScreen() {
             value={form.artists}
           />
         </Field>
-      </Section>
+      </FormSection>
 
-      <Section title="Image *">
+      <FormSection title="Image *">
         {image ? (
           <View className="gap-3">
             <Image
@@ -457,9 +303,9 @@ export default function CreateEventScreen() {
             {image ? "Changer l’image" : "Choisir une image"}
           </Text>
         </Pressable>
-      </Section>
+      </FormSection>
 
-      <Section title="Date et lieu">
+      <FormSection title="Date et lieu">
         <DateTimeRow
           disabled={disabled}
           label="Début *"
@@ -534,9 +380,9 @@ export default function CreateEventScreen() {
             value={form.map_url}
           />
         </Field>
-      </Section>
+      </FormSection>
 
-      <Section title="Billetterie">
+      <FormSection title="Billetterie">
         <Field label="Statut">
           <Choices
             disabled={disabled}
@@ -608,9 +454,9 @@ export default function CreateEventScreen() {
             value={form.booking_label}
           />
         </Field>
-      </Section>
+      </FormSection>
 
-      <Section title="Infos pratiques">
+      <FormSection title="Infos pratiques">
         <Field label="Organisateur">
           <Input
             editable={!disabled}
@@ -651,9 +497,9 @@ export default function CreateEventScreen() {
             value={form.age_restriction}
           />
         </Field>
-      </Section>
+      </FormSection>
 
-      <Section title="Publication">
+      <FormSection title="Publication">
         <ToggleRow
           description="Visible dans l’agenda public."
           disabled={disabled}
@@ -668,7 +514,7 @@ export default function CreateEventScreen() {
           onValueChange={(value) => setField("is_featured", value)}
           value={form.is_featured}
         />
-      </Section>
+      </FormSection>
 
       <Pressable
         accessibilityRole="button"
@@ -683,180 +529,5 @@ export default function CreateEventScreen() {
         )}
       </Pressable>
     </FormScrollView>
-  );
-}
-
-function Section({ children, title }: { children: ReactNode; title: string }) {
-  return (
-    <View className="gap-4 rounded-2xl border border-slate-800 p-4">
-      <Text className="text-lg font-bold text-white">{title}</Text>
-      {children}
-    </View>
-  );
-}
-
-function Field({
-  children,
-  hint,
-  label,
-}: {
-  children: ReactNode;
-  hint?: string;
-  label: string;
-}) {
-  return (
-    <View className="gap-2">
-      <Text className="text-sm font-medium text-slate-300">{label}</Text>
-      {children}
-      {hint ? <Text className="text-xs text-slate-500">{hint}</Text> : null}
-    </View>
-  );
-}
-
-function Input({ className, ...props }: TextInputProps & { className?: string }) {
-  return (
-    <TextInput
-      className={`rounded-xl bg-slate-800 px-4 py-3 text-white ${className ?? ""}`}
-      placeholderTextColor="#94a3b8"
-      {...props}
-    />
-  );
-}
-
-function Choices<T extends string>({
-  disabled,
-  onChange,
-  options,
-  value,
-}: {
-  disabled: boolean;
-  onChange: (value: T) => void;
-  options: { value: T; label: string }[];
-  value: T;
-}) {
-  return (
-    <View accessibilityRole="radiogroup" className="flex-row flex-wrap gap-2">
-      {options.map((option) => {
-        const isSelected = option.value === value;
-        return (
-          <Pressable
-            accessibilityRole="radio"
-            accessibilityState={{ checked: isSelected }}
-            className={`min-h-11 justify-center rounded-full border px-4 ${isSelected ? "border-blue-500 bg-blue-600" : "border-slate-700 bg-slate-900"}`}
-            disabled={disabled}
-            key={option.value}
-            onPress={() => onChange(option.value)}
-          >
-            <Text
-              className={`text-sm font-semibold ${isSelected ? "text-white" : "text-slate-300"}`}
-            >
-              {option.label}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
-function PickerButton({
-  caption,
-  disabled,
-  onPress,
-  value,
-}: {
-  caption: string;
-  disabled: boolean;
-  onPress: () => void;
-  value: string;
-}) {
-  return (
-    <Pressable
-      accessibilityLabel={`${caption} : ${value}`}
-      accessibilityRole="button"
-      className="flex-1 rounded-xl bg-slate-800 px-4 py-3"
-      disabled={disabled}
-      onPress={onPress}
-    >
-      <Text className="text-xs text-slate-400">{caption}</Text>
-      <Text className="mt-1 text-white">{value}</Text>
-    </Pressable>
-  );
-}
-
-function DateTimeRow({
-  disabled,
-  label,
-  onClear,
-  onPress,
-  value,
-}: {
-  disabled: boolean;
-  label: string;
-  onClear?: () => void;
-  onPress: (mode: "date" | "time") => void;
-  value: Date | null;
-}) {
-  return (
-    <Field label={label}>
-      <View className="flex-row gap-3">
-        <PickerButton
-          caption="Date"
-          disabled={disabled}
-          onPress={() => onPress("date")}
-          value={value ? formatShortDate(value) : "Choisir"}
-        />
-        <PickerButton
-          caption="Heure"
-          disabled={disabled}
-          onPress={() => onPress("time")}
-          value={value ? formatTime(value) : "Choisir"}
-        />
-      </View>
-      {onClear && value ? (
-        <Pressable
-          accessibilityLabel={`Retirer : ${label}`}
-          accessibilityRole="button"
-          className="self-start py-1"
-          disabled={disabled}
-          onPress={onClear}
-        >
-          <Text className="text-sm font-medium text-rose-300">Retirer</Text>
-        </Pressable>
-      ) : null}
-    </Field>
-  );
-}
-
-function ToggleRow({
-  description,
-  disabled,
-  label,
-  onValueChange,
-  value,
-}: {
-  description?: string;
-  disabled: boolean;
-  label: string;
-  onValueChange: (value: boolean) => void;
-  value: boolean;
-}) {
-  return (
-    <View className="flex-row items-center justify-between gap-4">
-      <View className="flex-1">
-        <Text className="font-medium text-white">{label}</Text>
-        {description ? (
-          <Text className="mt-0.5 text-xs text-slate-400">{description}</Text>
-        ) : null}
-      </View>
-      <Switch
-        accessibilityLabel={label}
-        disabled={disabled}
-        onValueChange={onValueChange}
-        thumbColor="#ffffff"
-        trackColor={{ false: "#334155", true: "#2563eb" }}
-        value={value}
-      />
-    </View>
   );
 }

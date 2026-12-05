@@ -39,7 +39,7 @@ La **rédaction** reprend les rôles du site : **Journaliste**, **Journaliste ce
 
 ## Liste des réservations par pages
 
-La liste (`src/app/reservation.tsx`) demande les réservations par pages de 20 (`page`, `page_size`) et charge la suite en approchant du bas, ou avec « Afficher plus » ; le compteur donne le total. Au retour sur l'écran, elle recharge ce qui était affiché (100 au plus). Un serveur plus ancien renvoie tout dans un tableau : l'app l'accepte (`src/pagination.ts`). L'accueil et le calendrier, qui n'envoient pas `page`, reçoivent toujours la liste entière.
+La liste (`src/app/reservation.tsx`, chargement dans `src/use-reservation-list.ts`, filtres dans `src/reservation-list.ts`) demande les réservations par pages de 20 (`page`, `page_size`) et charge la suite en approchant du bas, ou avec « Afficher plus » ; le compteur donne le total. Au retour sur l'écran, elle recharge ce qui était affiché (100 au plus). Un serveur plus ancien renvoie tout dans un tableau : l'app l'accepte (`src/pagination.ts`). L'accueil et le calendrier, qui n'envoient pas `page`, reçoivent toujours la liste entière.
 
 ## Notifications push
 
@@ -76,7 +76,7 @@ Le backend utilise `POST /api/reservations/push-tokens/` pour enregistrer un app
 npm test
 ```
 
-Les tests (`__tests__/`, Jest avec `jest-expo`) vérifient ce que chaque rôle voit : lecture du profil (`src/droits.ts`), onglets, menu latéral et bouton « + » (`src/navigation-droits.ts`), blocs de l'accueil (`src/home.ts`), liens des notifications (`src/notification-links.ts`), statuts proposés (`src/statuts-reservation.ts`), lecture des pages de la liste (`src/pagination.ts`) et des types de notifications (`src/preferences-notifications.ts`). Les réponses du serveur pour chaque rôle sont recopiées dans `__tests__/profils.ts` : si un droit change côté serveur (`lamarge/reservation/roles.py`), mettez ce fichier à jour. Ne mettez aucun test dans `src/app/` : Expo Router y prend chaque fichier pour un écran.
+Les tests (`__tests__/`, Jest avec `jest-expo`) vérifient ce que chaque rôle voit : lecture du profil (`src/droits.ts`), onglets, menu latéral et bouton « + » (`src/navigation-droits.ts`), blocs de l'accueil (`src/home.ts`), liens des notifications (`src/notification-links.ts`), statuts proposés (`src/statuts-reservation.ts`), lecture des pages et filtres de la liste (`src/pagination.ts`, `src/reservation-list.ts`), types de notifications (`src/preferences-notifications.ts`) et contrôle du formulaire d'événement (`src/event-form.ts`). Les réponses du serveur pour chaque rôle sont recopiées dans `__tests__/profils.ts` : si un droit change côté serveur (`lamarge/reservation/roles.py`), mettez ce fichier à jour. Ne mettez aucun test dans `src/app/` : Expo Router y prend chaque fichier pour un écran. Pour la même raison, les écrans restent minces : la logique va dans un module de `src/` (testable), les morceaux d'interface dans `src/components/`.
 
 ## Mises à jour sans réinstaller (EAS Update)
 

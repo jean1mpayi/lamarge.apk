@@ -8,6 +8,8 @@ import api from "@/api";
 type NotificationsModule = typeof import("expo-notifications");
 const Notifications = (() => {
   try {
+    // Chargement facultatif : le module natif peut manquer (Expo Go, navigateur).
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     return require("expo-notifications") as NotificationsModule;
   } catch {
     return null;

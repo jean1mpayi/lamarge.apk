@@ -1,4 +1,4 @@
-import axios from "axios";
+import { isAxiosError } from "axios";
 import { CircleCheck, Info, TriangleAlert, X } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Toast, { type ToastConfig } from "react-native-toast-message";
@@ -123,7 +123,7 @@ export const appToast = {
 };
 
 export function getApiErrorMessage(error: unknown, fallback: string) {
-  if (!axios.isAxiosError(error)) {
+  if (!isAxiosError(error)) {
     return fallback;
   }
 
@@ -167,7 +167,7 @@ export function getApiErrorMessage(error: unknown, fallback: string) {
 
 export function isOfflineApiError(error: unknown) {
   return (
-    axios.isAxiosError(error) &&
+    isAxiosError(error) &&
     !error.response &&
     (error.code === "ERR_NETWORK" ||
       error.code === "ERR_INTERNET_DISCONNECTED" ||
