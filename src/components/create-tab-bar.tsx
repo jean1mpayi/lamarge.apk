@@ -5,12 +5,14 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Animated, Easing, Pressable, StyleSheet, Text, type StyleProp, type ViewStyle, View } from "react-native";
 
 import { useDroits } from "@/context/auth-context";
-import type { Droits } from "@/droits";
+import { type Droits, estRedactionSeulement } from "@/droits";
 
-/** Onglets du bas, chacun avec le droit qui l'affiche (lamarge/docs/PLAN_ROLES.md). */
+/** Onglets du bas, chacun avec le droit qui l'affiche (lamarge/docs/PLAN_ROLES.md). La rédaction a l'onglet
+ * Articles à la place des réservations ; ailleurs, les articles restent dans le menu latéral. */
 const tabRoutes: Record<string, (droits: Droits) => boolean> = {
   index: () => true,
   reservation: (droits) => droits.reservations.voir,
+  articles: (droits) => estRedactionSeulement(droits),
   transaction: (droits) => droits.transactions.voir,
   settings: () => true,
 };

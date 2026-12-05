@@ -1,9 +1,10 @@
 /**
  * Où mène une notification : un rappel de tournage ou de publication ouvre la réservation,
- * une notification de transaction ouvre sa fiche, le reste ouvre la liste des notifications.
- * Les clés viennent du champ `data` envoyé par le backend (reservation/push_notifications.py
- * et reservation/views.py). Sans le droit de voir les transactions (rôle Production), une
- * notification de transaction ouvre la liste.
+ * une notification de transaction ouvre sa fiche, une notification d'article (à valider, publié,
+ * renvoyé en brouillon) ouvre l'article, le reste ouvre la liste des notifications.
+ * Les clés viennent du champ `data` envoyé par le backend (reservation/push_notifications.py,
+ * reservation/views.py et blog/notifications.py). Sans le droit qui va avec (rôle Production,
+ * rédaction), la notification ouvre la liste.
  */
 import type { Href } from "expo-router";
 
@@ -24,6 +25,10 @@ export function notificationTarget(
   const transactionId = stringValue(data.transaction_id);
   if (transactionId && (!droits || droits.transactions.voir)) {
     return `/transaction/${encodeURIComponent(transactionId)}`;
+  }
+  const articleSlug = stringValue(data.article_slug);
+  if (articleSlug && (!droits || droits.articles.voir)) {
+    return `/articles/${encodeURIComponent(articleSlug)}`;
   }
   return "/notifications";
 }

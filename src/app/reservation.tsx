@@ -22,7 +22,7 @@ import {
   getApiErrorMessage,
   isOfflineApiError,
 } from "@/components/toast";
-import { useAuth, useDroits } from "@/context/auth-context";
+import { useAcces, useAuth, useDroits } from "@/context/auth-context";
 import { packLabel, usePacks } from "@/packs";
 import ReservationCalendar from "@/components/reservation-calendar";
 import {
@@ -149,7 +149,16 @@ function optionLabel(
   return options.find((option) => option.value === value)?.label ?? value;
 }
 
+/** Sans le droit de voir les réservations (rédaction) : retour à l'accueil, sans rien demander au serveur. */
 export default function ReservationScreen() {
+  const { accessToken } = useAuth();
+  const acces = useAcces((droits) => droits.reservations.voir);
+  if (accessToken && acces === "attente") return null;
+  if (acces === "refuse") return <Redirect href="/" />;
+  return <ReservationScreenContent />;
+}
+
+function ReservationScreenContent() {
   const { accessToken, isRestoringSession } = useAuth();
   const droits = useDroits();
   const canCreate = droits.reservations.ajouter;

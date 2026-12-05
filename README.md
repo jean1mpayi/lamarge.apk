@@ -35,6 +35,8 @@ Le code PIN qui affiche les soldes sur l'accueil est vérifié par le **backend*
 
 L'application lit les droits du compte connecté sur `GET api/reservations/moi/` (voir `lamarge/docs/PLAN_ROLES.md`). Un compte du groupe **Production** voit les réservations en lecture seule, sans montant, pack ni moyen de paiement, sans ticket, transactions ni soldes, et reçoit les notifications push des réservations. Les onglets, le menu et les boutons de gestion disparaissent selon ces droits ; c'est toujours le serveur qui accepte ou refuse.
 
+La **rédaction** reprend les rôles du site : **Journaliste**, **Journaliste certifié** et **Rédacteur en chef**. Ces comptes n'ont que les articles : un onglet Articles avec « Mes articles » (leurs articles et leur statut, comme l'espace journaliste), les articles publiés et, pour le rédacteur en chef, « À valider » (publier ou renvoyer en brouillon). L'accueil résume leurs articles. Notifications push : article à valider (rédacteur en chef), article publié ou renvoyé en brouillon (auteur). L'écriture d'articles se fait sur le site.
+
 ## Notifications push
 
 Les notifications de création de transaction passent par Expo Push Service. Le client enregistre son Expo Push Token après autorisation dans **Paramètres** ; le backend le relie à l’utilisateur JWT et envoie l’alerte après la validation de la transaction.

@@ -35,7 +35,7 @@ const menuItems = [
   },
   {
     label: "Articles",
-    description: "Liste et validation des articles",
+    description: "Publications, suivi et validation",
     href: "/articles" as const,
     Icon: FileText,
     visible: (droits: Droits) => droits.articles.voir,

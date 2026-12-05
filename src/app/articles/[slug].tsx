@@ -1,4 +1,4 @@
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { Redirect, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
@@ -34,6 +34,7 @@ import {
 import { ArticleReviewActions } from "@/components/article-review-actions";
 import { appToast, getApiErrorMessage } from "@/components/toast";
 import { FormScrollView } from "@/components/form-scroll-view";
+import { useAcces, useAuth, useDroits } from "@/context/auth-context";
 
 type ArticleComment = {
   id: string | number;
@@ -187,6 +188,18 @@ function CommentThread({
 }
 
 export default function ArticleDetailScreen() {
+  const { accessToken, isRestoringSession } = useAuth();
+  const acces = useAcces((droits) => droits.articles.voir);
+  if (isRestoringSession) return null;
+  if (!accessToken) return <Redirect href="/login" />;
+  if (acces === "attente") return null;
+  if (acces === "refuse") return <Redirect href="/" />;
+  return <ArticleDetailContent />;
+}
+
+function ArticleDetailContent() {
+  // Publier ou renvoyer : seulement pour qui valide (rédacteur en chef), comme /blog/validation/ du site.
+  const canReview = useDroits().articles.valider;
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const articleSlug = Array.isArray(slug) ? slug[0] : slug;
   const [article, setArticle] = useState<Article | null>(null);
@@ -542,9 +555,10 @@ export default function ArticleDetailScreen() {
               En attente de validation
             </Text>
             <Text className="mt-1 text-sm leading-5 text-amber-100/80">
-              {submittedOn ? `Soumis le ${submittedOn}. ` : ""}Relisez
-              l’article, puis publiez-le ou renvoyez-le à son auteur en bas
-              de page.
+              {submittedOn ? `Soumis le ${submittedOn}. ` : ""}
+              {canReview
+                ? "Relisez l’article, puis publiez-le ou renvoyez-le à son auteur en bas de page."
+                : "Un rédacteur en chef va le relire : vous serez prévenu de sa décision."}
             </Text>
           </View>
         </View>
@@ -590,7 +604,7 @@ export default function ArticleDetailScreen() {
         {article.content}
       </Text>
 
-      {isPending ? (
+      {isPending && canReview ? (
         <View className="gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4">
           <Text className="font-semibold text-white">Votre décision</Text>
           <ArticleReviewActions

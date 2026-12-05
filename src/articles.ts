@@ -1,13 +1,15 @@
 /**
- * Articles dans l'app (réservée aux admins) : consultation, validation des articles en attente
- * et suppression. L'écriture d'articles se fait sur le site, plus dans l'app.
+ * Articles dans l'app, avec les rôles du site (lamarge/docs/PLAN_ROLES.md) : consultation, « Mes articles »
+ * (comme l'espace journaliste), validation des articles en attente (rédacteur en chef) et suppression.
+ * L'écriture d'articles se fait sur le site, pas dans l'app.
  *
- * Contrat d'API attendu (à ajouter côté backend, calqué sur /blog/validation/ du site) :
+ * API (lamarge/blog/api.py, calquée sur /blog/dashboard/ et /blog/validation/ du site) :
+ *   GET    api/articles/?auteur=moi                    → tous les articles du compte, quel que soit leur statut
  *   GET    api/articles/validation/                    → articles en attente (PD), les plus anciens d'abord
  *   POST   api/articles/validation/<slug>/approuver/   → publie l'article (PB)
  *   POST   api/articles/validation/<slug>/refuser/     → le renvoie en brouillon à son auteur (DF)
- *   GET    api/articles/<slug>/                        → renvoie aussi les articles en attente aux admins
- *   DELETE api/articles/<slug>/                        → autorisé aux admins ; `can_delete` vrai pour eux
+ *   GET    api/articles/<slug>/                        → renvoie aussi les articles en attente à qui valide
+ *   DELETE api/articles/<slug>/                        → l'auteur, ou l'équipe ; `can_delete` le dit
  */
 import { isAxiosError } from "axios";
 import { Alert, Platform } from "react-native";
@@ -78,9 +80,42 @@ export function shortDate(value: string | undefined) {
 
 // --- Appels à l'API -------------------------------------------------------------
 
+/** Articles publiés (la liste du serveur y ajoute ceux du compte : ils sont dans « Mes articles »). */
 export async function fetchArticles() {
   const response = await api.get<ArticleListResponse>("articles/");
+  return articleList(response.data).filter(
+    (article) => !article.status || article.status === "PB",
+  );
+}
+
+/** « Mes articles » : tous les articles du compte connecté, brouillons et articles en attente compris. */
+export async function fetchMyArticles() {
+  const response = await api.get<ArticleListResponse>("articles/", {
+    params: { auteur: "moi" },
+  });
   return articleList(response.data);
+}
+
+export type MyArticlesSummary = {
+  publies: number;
+  en_attente: number;
+  brouillons: number;
+  lecteurs: number;
+};
+
+/** Chiffres de l'espace journaliste du site : articles par statut et lecteurs au total. */
+export function summarizeMyArticles(articles: Article[]): MyArticlesSummary {
+  const count = (status: ArticleStatus) =>
+    articles.filter((article) => article.status === status).length;
+  return {
+    publies: count("PB"),
+    en_attente: count("PD"),
+    brouillons: count("DF"),
+    lecteurs: articles.reduce(
+      (total, article) => total + (article.readers_count ?? 0),
+      0,
+    ),
+  };
 }
 
 export async function fetchPendingArticles() {

@@ -26,6 +26,7 @@ import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { PressableScale } from "@/components/pressable-scale";
 import { getApiErrorMessage } from "@/components/toast";
 import { useAuth, useDroits } from "@/context/auth-context";
+import { estRedactionSeulement } from "@/droits";
 import { shortSchedule, whenLabel } from "@/events";
 import {
   dayChip,
@@ -70,8 +71,10 @@ function plural(count: number, word: string) {
 }
 
 export default function HomeScreen() {
-  const { accessToken, isRestoringSession } = useAuth();
+  const { accessToken, isRestoringSession, profil } = useAuth();
   const droits = useDroits();
+  // Rien n'est demandé au serveur avant de connaître les droits du compte (sinon : des refus inutiles).
+  const hasProfil = profil !== null;
   const [summary, setSummary] = useState<HomeSummary | null>(null);
   const [isOffline, setIsOffline] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -95,7 +98,7 @@ export default function HomeScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      if (!accessToken) return;
+      if (!accessToken || !hasProfil) return;
       let isActive = true;
       void loadHome(() => isActive);
       return () => {
@@ -103,7 +106,7 @@ export default function HomeScreen() {
         // Les soldes se masquent à nouveau dès qu'on quitte l'accueil.
         setIsBalanceVisible(false);
       };
-    }, [accessToken, loadHome]),
+    }, [accessToken, hasProfil, loadHome]),
   );
 
   const refresh = async () => {
@@ -165,9 +168,72 @@ export default function HomeScreen() {
     production,
     dernieres_transactions: transactions,
     articles_a_valider: pendingArticles,
+    mes_articles: myArticles,
     prochain_evenement: nextEvent,
   } = summary;
   const hasTodo = (pendingArticles ?? 0) > 0 || nextEvent !== null;
+  // Rédaction (Journaliste, Journaliste certifié, Rédacteur en chef) : l'accueil commence par ses articles,
+  // comme l'espace journaliste du site. Ailleurs, le bloc ne s'affiche que pour qui a déjà écrit.
+  const redactionOnly = estRedactionSeulement(droits);
+  const myArticlesTotal = myArticles
+    ? myArticles.publies + myArticles.en_attente + myArticles.brouillons
+    : 0;
+  const showMyArticles =
+    droits.articles.rediger && (redactionOnly || myArticlesTotal > 0);
+  const openMyArticles = () =>
+    router.push({ pathname: "/articles", params: { onglet: "mes" } });
+  const myArticlesSection = showMyArticles ? (
+    <Section
+      actionLabel="Tout voir"
+      onAction={openMyArticles}
+      subtitle="Vos articles écrits sur le site"
+      title="Mes articles"
+    >
+      {myArticles === null ? (
+        <EmptyCard text="Impossible de charger vos articles." />
+      ) : (
+        <View className="gap-3">
+          {[
+            [
+              { label: "Publiés", value: myArticles.publies, dot: "bg-emerald-400" },
+              { label: "En attente", value: myArticles.en_attente, dot: "bg-amber-400" },
+            ],
+            [
+              { label: "Brouillons", value: myArticles.brouillons, dot: "bg-slate-400" },
+              { label: "Lecteurs", value: myArticles.lecteurs, dot: "bg-blue-400" },
+            ],
+          ].map((row, rowIndex) => (
+            <View className="flex-row gap-3" key={rowIndex}>
+              {row.map(({ label, value, dot }) => (
+                <PressableScale
+                  accessibilityLabel={`${label} : ${value}`}
+                  accessibilityRole="button"
+                  className="rounded-3xl bg-slate-900 p-4"
+                  key={label}
+                  onPress={openMyArticles}
+                  wrapperStyle={{ flex: 1 }}
+                >
+                  <View className="flex-row items-center gap-2">
+                    <View className={`h-2 w-2 rounded-full ${dot}`} />
+                    <Text className="text-sm font-medium text-slate-300">{label}</Text>
+                  </View>
+                  <Text
+                    className="mt-2 text-3xl font-extrabold tracking-tight text-white"
+                    style={tabular}
+                  >
+                    {value}
+                  </Text>
+                </PressableScale>
+              ))}
+            </View>
+          ))}
+          {myArticlesTotal === 0 ? (
+            <EmptyCard text="Aucun article pour l’instant : écrivez votre premier article sur le site." />
+          ) : null}
+        </View>
+      )}
+    </Section>
+  ) : null;
 
   return (
     <>
@@ -282,6 +348,11 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
+        {redactionOnly ? myArticlesSection : null}
+
+        {/* Tournages et chaîne de production : seulement pour qui voit les réservations (pas la rédaction) */}
+        {droits.reservations.voir ? (
+        <>
         <Section
           subtitle={
             aujourdhui && aujourdhui.length > 0
@@ -404,12 +475,19 @@ export default function HomeScreen() {
             </GroupedList>
           )}
         </Section>
+        </>
+        ) : null}
 
         {hasTodo ? (
           <Section title="À traiter">
             <GroupedList>
               {pendingArticles ? (
-                <ListRow first onPress={() => router.push("/articles")}>
+                <ListRow
+                  first
+                  onPress={() =>
+                    router.push({ pathname: "/articles", params: { onglet: "validation" } })
+                  }
+                >
                   <IconBadge className="bg-amber-400/15">
                     <FileCheck2 color="#fcd34d" size={20} />
                   </IconBadge>
@@ -453,6 +531,8 @@ export default function HomeScreen() {
             </GroupedList>
           </Section>
         ) : null}
+
+        {!redactionOnly && showMyArticles ? myArticlesSection : null}
 
         {droits.transactions.voir ? (
           <Section

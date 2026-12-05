@@ -13,7 +13,7 @@ import {
 
 import api from "@/api";
 import { appToast, getApiErrorMessage } from "@/components/toast";
-import { useAuth, useDroits } from "@/context/auth-context";
+import { useAcces, useAuth, useDroits } from "@/context/auth-context";
 import { packLabel, usePacks } from "@/packs";
 import { formatPhoneNumber, useCountries, whatsappUrl } from "@/phone";
 import {
@@ -49,7 +49,16 @@ const statusOptions = [
   { label: "Annulé", value: "annulé" },
 ];
 
+/** Sans le droit de voir les réservations (rédaction) : retour à l'accueil, sans rien demander au serveur. */
 export default function ReservationDetailScreen() {
+  const { accessToken } = useAuth();
+  const acces = useAcces((droits) => droits.reservations.voir);
+  if (accessToken && acces === "attente") return null;
+  if (acces === "refuse") return <Redirect href="/" />;
+  return <ReservationDetailContent />;
+}
+
+function ReservationDetailContent() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const reservationId = Array.isArray(id) ? id[0] : id;
   const { accessToken, isRestoringSession } = useAuth();

@@ -8,6 +8,7 @@ import { NotificationProvider } from "@/context/notification-context";
 import { Tabs } from "expo-router";
 import {
   CalendarPlus,
+  FileText,
   House,
   ReceiptText,
   Settings,
@@ -99,7 +100,20 @@ function AppContent() {
               options={{ href: null }}
             />
             <Tabs.Screen name="createReservation" options={{ href: null }} />
-            <Tabs.Screen name="articles" options={{ href: null }} />
+            {/* Onglet de la rédaction seulement (components/create-tab-bar.tsx) ; menu latéral pour les autres. */}
+            <Tabs.Screen
+              name="articles"
+              options={{
+                title: "Articles",
+                tabBarIcon: ({ color, focused }) => (
+                  <FileText
+                    color={color}
+                    size={22}
+                    strokeWidth={focused ? 2.5 : 2}
+                  />
+                ),
+              }}
+            />
             <Tabs.Screen name="articles/[slug]" options={{ href: null }} />
             <Tabs.Screen name="evenements" options={{ href: null }} />
             <Tabs.Screen name="evenements/[slug]" options={{ href: null }} />

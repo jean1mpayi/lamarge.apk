@@ -1,4 +1,4 @@
-import { router, useFocusEffect } from "expo-router";
+import { Redirect, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
@@ -18,6 +18,7 @@ import {
   confirmReview,
   deleteArticle,
   fetchArticles,
+  fetchMyArticles,
   fetchPendingArticles,
   isNotFoundError,
   REVIEW_UNAVAILABLE,
@@ -29,55 +30,103 @@ import {
 } from "@/articles";
 import { ArticleReviewActions } from "@/components/article-review-actions";
 import { appToast, getApiErrorMessage } from "@/components/toast";
+import { useAcces, useAuth, useDroits } from "@/context/auth-context";
+import { type Droits, estRedactionSeulement } from "@/droits";
 
-type ArticlesTab = "articles" | "validation";
+/** Onglets de l'écran, comme les pages du site : « Mes articles » (/blog/dashboard/), les articles publiés,
+ * « À valider » (/blog/validation/). Chacun avec le droit qui l'affiche. */
+type ArticlesTab = "mes" | "articles" | "validation";
+
+const TAB_RULES: Record<ArticlesTab, (droits: Droits) => boolean> = {
+  mes: (droits) => droits.articles.rediger,
+  articles: () => true,
+  validation: (droits) => droits.articles.valider,
+};
+
+function isTab(value: unknown): value is ArticlesTab {
+  return value === "mes" || value === "articles" || value === "validation";
+}
 
 type BusyState = { slug: string; action: ReviewDecision | "supprimer" } | null;
 
+type ListState = { items: Article[]; error: string | null };
+
+const EMPTY_LIST: ListState = { items: [], error: null };
+
 export default function ArticlesScreen() {
-  const [tab, setTab] = useState<ArticlesTab>("articles");
-  const [articles, setArticles] = useState<Article[]>([]);
-  const [pending, setPending] = useState<Article[]>([]);
-  const [articlesError, setArticlesError] = useState<string | null>(null);
-  const [pendingError, setPendingError] = useState<string | null>(null);
+  const { accessToken, isRestoringSession } = useAuth();
+  const acces = useAcces((droits) => droits.articles.voir);
+  if (isRestoringSession) return null;
+  if (!accessToken) return <Redirect href="/login" />;
+  if (acces === "attente") return null;
+  if (acces === "refuse") return <Redirect href="/" />;
+  return <ArticlesContent />;
+}
+
+function ArticlesContent() {
+  const droits = useDroits();
+  const { onglet } = useLocalSearchParams<{ onglet?: string }>();
+  const tabs = (Object.keys(TAB_RULES) as ArticlesTab[]).filter((value) =>
+    TAB_RULES[value](droits),
+  );
+  // Onglet de départ : celui demandé par le lien (accueil, notification), sinon « Mes articles » pour la
+  // rédaction, les articles publiés pour l'administration.
+  const defaultTab: ArticlesTab =
+    isTab(onglet) && tabs.includes(onglet)
+      ? onglet
+      : estRedactionSeulement(droits) && droits.articles.rediger
+        ? "mes"
+        : "articles";
+  const [selectedTab, setTab] = useState<ArticlesTab | null>(null);
+  const tab = selectedTab && tabs.includes(selectedTab) ? selectedTab : defaultTab;
+  const [lists, setLists] = useState<Record<ArticlesTab, ListState>>({
+    mes: EMPTY_LIST,
+    articles: EMPTY_LIST,
+    validation: EMPTY_LIST,
+  });
   const [hasLoaded, setHasLoaded] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [busy, setBusy] = useState<BusyState>(null);
+  const canWrite = droits.articles.rediger;
+  const canReview = droits.articles.valider;
 
-  const loadAll = useCallback(async (isActive: () => boolean) => {
-    const [articlesResult, pendingResult] = await Promise.allSettled([
-      fetchArticles(),
-      fetchPendingArticles(),
-    ]);
-    if (!isActive()) return;
+  const loadAll = useCallback(
+    async (isActive: () => boolean) => {
+      // Pas de requête vers ce que le compte n'a pas le droit de voir : le serveur la refuserait.
+      const [mine, published, pending] = await Promise.allSettled([
+        canWrite ? fetchMyArticles() : Promise.resolve([]),
+        fetchArticles(),
+        canReview ? fetchPendingArticles() : Promise.resolve([]),
+      ]);
+      if (!isActive()) return;
 
-    if (articlesResult.status === "fulfilled") {
-      setArticles(articlesResult.value);
-      setArticlesError(null);
-    } else {
-      setArticlesError(
-        getApiErrorMessage(
-          articlesResult.reason,
-          "Impossible de charger les articles.",
+      const toState = (
+        result: PromiseSettledResult<Article[]>,
+        message: (reason: unknown) => string,
+      ): ListState =>
+        result.status === "fulfilled"
+          ? { items: result.value, error: null }
+          : { items: [], error: message(result.reason) };
+
+      setLists({
+        mes: toState(mine, (reason) =>
+          getApiErrorMessage(reason, "Impossible de charger vos articles."),
         ),
-      );
-    }
-
-    if (pendingResult.status === "fulfilled") {
-      setPending(pendingResult.value);
-      setPendingError(null);
-    } else {
-      setPending([]);
-      setPendingError(
-        reviewErrorMessage(
-          pendingResult.reason,
-          "Impossible de charger les articles à valider.",
-          REVIEW_UNAVAILABLE,
+        articles: toState(published, (reason) =>
+          getApiErrorMessage(reason, "Impossible de charger les articles."),
         ),
-      );
-    }
-    setHasLoaded(true);
-  }, []);
+        validation: toState(pending, (reason) =>
+          reviewErrorMessage(
+            reason,
+            "Impossible de charger les articles à valider.",
+            REVIEW_UNAVAILABLE,
+          ),
+        ),
+      });
+      setHasLoaded(true);
+    },
+    [canReview, canWrite],
+  );
 
   // Recharge à chaque retour sur l'écran (ex. après une décision prise depuis la fiche).
   useFocusEffect(
@@ -90,6 +139,18 @@ export default function ArticlesScreen() {
     }, [loadAll]),
   );
 
+  const removeFrom = (keys: ArticlesTab[], slug: string) =>
+    setLists((current) => {
+      const next = { ...current };
+      for (const key of keys) {
+        next[key] = {
+          ...current[key],
+          items: current[key].items.filter((item) => item.slug !== slug),
+        };
+      }
+      return next;
+    });
+
   const refresh = async () => {
     setIsRefreshing(true);
     await loadAll(() => true);
@@ -100,9 +161,7 @@ export default function ArticlesScreen() {
     setBusy({ slug: article.slug, action: decision });
     try {
       await reviewArticle(article.slug, decision);
-      setPending((current) =>
-        current.filter((item) => item.slug !== article.slug),
-      );
+      removeFrom(["validation"], article.slug);
       appToast.success(
         decision === "approuver"
           ? { title: "Article publié", message: `« ${article.title} » est en ligne.` }
@@ -131,9 +190,7 @@ export default function ArticlesScreen() {
     setBusy({ slug: article.slug, action: "supprimer" });
     try {
       await deleteArticle(article.slug);
-      const keep = (item: Article) => item.slug !== article.slug;
-      setArticles((current) => current.filter(keep));
-      setPending((current) => current.filter(keep));
+      removeFrom(["mes", "articles", "validation"], article.slug);
       appToast.success({ title: "Article supprimé" });
     } catch (requestError) {
       appToast.error({
@@ -157,8 +214,29 @@ export default function ArticlesScreen() {
   }
 
   const isValidation = tab === "validation";
-  const items = isValidation ? pending : articles;
-  const error = isValidation ? pendingError : articlesError;
+  const { items, error } = lists[tab];
+  const pendingCount = lists.validation.items.length;
+  const tabLabels: Record<ArticlesTab, string> = {
+    mes: "Mes articles",
+    articles: "Publiés",
+    validation: pendingCount > 0 ? `À valider (${pendingCount})` : "À valider",
+  };
+  const emptyTexts: Record<ArticlesTab, [string, string]> = {
+    mes: [
+      "Aucun article pour l’instant",
+      "Vos articles s’écrivent sur le site : ils apparaîtront ici avec leur statut.",
+    ],
+    articles: ["Aucun article publié", "Les nouvelles publications apparaîtront ici."],
+    validation: [
+      "Aucun article en attente",
+      "Les articles soumis par les journalistes apparaîtront ici.",
+    ],
+  };
+  const intro = canReview
+    ? "Suivez vos articles, consultez les publications et validez les articles soumis par les journalistes."
+    : canWrite
+      ? "Suivez vos articles et leur statut, et consultez les publications. L’écriture se fait sur le site."
+      : "Consultez les publications de La Marge.";
 
   return (
     <ScrollView
@@ -179,40 +257,32 @@ export default function ArticlesScreen() {
           La Marge
         </Text>
         <Text className="mt-2 text-3xl font-bold text-white">Articles</Text>
-        <Text className="mt-2 leading-6 text-slate-400">
-          Consultez les publications et validez les articles soumis par les
-          journalistes.
-        </Text>
+        <Text className="mt-2 leading-6 text-slate-400">{intro}</Text>
       </View>
 
-      <View accessibilityRole="tablist" className="flex-row rounded-xl bg-slate-800 p-1">
-        {(
-          [
-            ["articles", "Articles"],
-            [
-              "validation",
-              pending.length > 0 ? `À valider (${pending.length})` : "À valider",
-            ],
-          ] as const
-        ).map(([value, label]) => {
-          const isSelected = tab === value;
-          return (
-            <Pressable
-              accessibilityRole="tab"
-              accessibilityState={{ selected: isSelected }}
-              className={`flex-1 items-center rounded-lg px-3 py-3 ${isSelected ? "bg-blue-600" : ""}`}
-              key={value}
-              onPress={() => setTab(value)}
-            >
-              <Text
-                className={`font-semibold ${isSelected ? "text-white" : "text-slate-300"}`}
+      {tabs.length > 1 ? (
+        <View accessibilityRole="tablist" className="flex-row rounded-xl bg-slate-800 p-1">
+          {tabs.map((value) => {
+            const isSelected = tab === value;
+            return (
+              <Pressable
+                accessibilityRole="tab"
+                accessibilityState={{ selected: isSelected }}
+                className={`flex-1 items-center rounded-lg px-2 py-3 ${isSelected ? "bg-blue-600" : ""}`}
+                key={value}
+                onPress={() => setTab(value)}
               >
-                {label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+                <Text
+                  className={`text-center font-semibold ${isSelected ? "text-white" : "text-slate-300"}`}
+                  numberOfLines={1}
+                >
+                  {tabLabels[value]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
 
       {error ? (
         <Pressable
@@ -230,13 +300,11 @@ export default function ArticlesScreen() {
 
       {!error && items.length === 0 ? (
         <View className="items-center rounded-3xl border border-dashed border-slate-700 bg-slate-900 px-6 py-10">
-          <Text className="text-lg font-bold text-white">
-            {isValidation ? "Aucun article en attente" : "Aucun article publié"}
+          <Text className="text-center text-lg font-bold text-white">
+            {emptyTexts[tab][0]}
           </Text>
           <Text className="mt-2 text-center leading-5 text-slate-400">
-            {isValidation
-              ? "Les articles soumis par les journalistes apparaîtront ici."
-              : "Les nouvelles publications apparaîtront ici."}
+            {emptyTexts[tab][1]}
           </Text>
         </View>
       ) : null}
@@ -258,6 +326,7 @@ export default function ArticlesScreen() {
                 : undefined
             }
             otherActionRunning={busy !== null && busyAction === null}
+            showEveryStatus={tab === "mes"}
           />
         );
       })}
@@ -272,6 +341,8 @@ type ArticleCardProps = {
   onDelete: () => void;
   /** Présent dans l'onglet « À valider » : affiche les boutons de décision. */
   onReview?: (decision: ReviewDecision) => void;
+  /** « Mes articles » : le statut s'affiche aussi pour un article publié. */
+  showEveryStatus?: boolean;
 };
 
 function ArticleCard({
@@ -280,9 +351,11 @@ function ArticleCard({
   onDelete,
   onReview,
   otherActionRunning,
+  showEveryStatus = false,
 }: ArticleCardProps) {
   const category = categoryLabel(article.category);
-  const status = article.status !== "PB" ? statusInfo(article.status) : null;
+  const status =
+    showEveryStatus || article.status !== "PB" ? statusInfo(article.status) : null;
   const submittedOn = shortDate(article.updated_at ?? article.created_at);
   const isBusy = busyAction !== null;
 

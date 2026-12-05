@@ -7,7 +7,12 @@
  * (pas le droit, ou erreur de chargement).
  */
 import api from "@/api";
-import { fetchPendingArticles } from "@/articles";
+import {
+  fetchMyArticles,
+  fetchPendingArticles,
+  type MyArticlesSummary,
+  summarizeMyArticles,
+} from "@/articles";
 import { isOfflineApiError } from "@/components/toast";
 import { loadCurrencyOptions } from "@/currency";
 import { EVENTS_ENDPOINT, eventList, type EventListResponse, type Evenement } from "@/events";
@@ -63,6 +68,8 @@ export type HomeSummary = {
   production: Record<ProductionStatus, number> | null;
   dernieres_transactions: HomeTransaction[] | null;
   articles_a_valider: number | null;
+  /** Espace journaliste : articles du compte par statut, et lecteurs au total. */
+  mes_articles: MyArticlesSummary | null;
   prochain_evenement: Evenement | null;
 };
 
@@ -85,19 +92,26 @@ function normalize(data: Partial<HomeSummary>): HomeSummary {
     production: data.production ?? null,
     dernieres_transactions: data.dernieres_transactions ?? null,
     articles_a_valider: data.articles_a_valider ?? null,
+    mes_articles: data.mes_articles ?? null,
     prochain_evenement: data.prochain_evenement ?? null,
   };
 }
 
 /** Blocs que le compte n'a pas le droit de voir : jamais affichés, même si le serveur les envoie. */
 function withoutForbiddenBlocks(summary: HomeSummary, droits: Droits): HomeSummary {
+  const reservations = droits.reservations.voir;
   return {
     ...summary,
     comptes: droits.soldes ? summary.comptes : null,
+    aujourdhui: reservations ? summary.aujourdhui : null,
+    semaine: reservations ? summary.semaine : null,
+    production: reservations ? summary.production : null,
     dernieres_transactions: droits.transactions.voir
       ? summary.dernieres_transactions
       : null,
-    articles_a_valider: droits.articles.voir ? summary.articles_a_valider : null,
+    articles_a_valider: droits.articles.valider ? summary.articles_a_valider : null,
+    mes_articles: droits.articles.rediger ? summary.mes_articles : null,
+    prochain_evenement: droits.evenements.voir ? summary.prochain_evenement : null,
   };
 }
 
@@ -206,23 +220,27 @@ export function summarizeReservations(
 
 async function loadLegacySummary(droits: Droits) {
   // Pas de requête vers ce que le compte n'a pas le droit de voir : le serveur la refuserait.
-  const [comptes, reservations, transactions, pending, events] =
+  const sansDroit = () => Promise.reject(new Error("Sans droit"));
+  const [comptes, reservations, transactions, pending, mine, events] =
     await Promise.allSettled([
-      droits.soldes ? loadComptes() : Promise.reject(new Error("Sans droit")),
-      api.get<HomeReservation[]>("reservations/", {
-        params: { ordering: "date_of_shooting" },
-      }),
+      droits.soldes ? loadComptes() : sansDroit(),
+      droits.reservations.voir
+        ? api.get<HomeReservation[]>("reservations/", {
+            params: { ordering: "date_of_shooting" },
+          })
+        : sansDroit(),
       droits.transactions.voir
         ? api.get<HomeTransaction[]>("reservations/transactions/", {
             params: { ordering: "-created_at" },
           })
-        : Promise.reject(new Error("Sans droit")),
-      droits.articles.voir
-        ? fetchPendingArticles()
-        : Promise.reject(new Error("Sans droit")),
-      api.get<EventListResponse>(EVENTS_ENDPOINT, {
-        params: { periode: "a_venir" },
-      }),
+        : sansDroit(),
+      droits.articles.valider ? fetchPendingArticles() : sansDroit(),
+      droits.articles.rediger ? fetchMyArticles() : sansDroit(),
+      droits.evenements.voir
+        ? api.get<EventListResponse>(EVENTS_ENDPOINT, {
+            params: { periode: "a_venir" },
+          })
+        : sansDroit(),
     ]);
 
   const reservationBlocks =
@@ -239,6 +257,8 @@ async function loadLegacySummary(droits: Droits) {
         : null,
     articles_a_valider:
       pending.status === "fulfilled" ? pending.value.length : null,
+    mes_articles:
+      mine.status === "fulfilled" ? summarizeMyArticles(mine.value) : null,
     prochain_evenement:
       events.status === "fulfilled"
         ? (eventList(events.value.data).items.find(
@@ -247,7 +267,7 @@ async function loadLegacySummary(droits: Droits) {
         : null,
   };
 
-  const offline = [comptes, reservations, transactions].some(
+  const offline = [comptes, reservations, transactions, mine].some(
     (result) => result.status === "rejected" && isOfflineApiError(result.reason),
   );
   return { summary, offline };
