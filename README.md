@@ -43,6 +43,8 @@ La liste (`src/app/reservation.tsx`) demande les réservations par pages de 20 (
 
 ## Notifications push
 
+Dans **Réglages**, « Types de notifications » permet de couper ou rétablir chaque type que le compte reçoit : nouvelles réservations, rappels de tournage, rappels de publication, transactions, articles à valider, décisions sur mes articles (selon les droits du compte). Le réglage vaut pour le compte, sur tous ses téléphones ; un type coupé n'arrive plus en alerte mais reste dans la liste des notifications. C'est le serveur qui décide à l'envoi (`GET` et `PATCH api/reservations/notifications/preferences/`, `src/preferences-notifications.ts`).
+
 Les notifications de création de transaction passent par Expo Push Service. Le client enregistre son Expo Push Token après autorisation dans **Paramètres** ; le backend le relie à l’utilisateur JWT et envoie l’alerte après la validation de la transaction.
 
 Les notifications distantes doivent être testées sur un appareil physique avec un development build. Expo Go ne prend plus en charge les push distantes sur Android depuis le SDK 53.
@@ -74,7 +76,7 @@ Le backend utilise `POST /api/reservations/push-tokens/` pour enregistrer un app
 npm test
 ```
 
-Les tests (`__tests__/`, Jest avec `jest-expo`) vérifient ce que chaque rôle voit : lecture du profil (`src/droits.ts`), onglets, menu latéral et bouton « + » (`src/navigation-droits.ts`), blocs de l'accueil (`src/home.ts`), liens des notifications (`src/notification-links.ts`), statuts proposés (`src/statuts-reservation.ts`) et lecture des pages de la liste (`src/pagination.ts`). Les réponses du serveur pour chaque rôle sont recopiées dans `__tests__/profils.ts` : si un droit change côté serveur (`lamarge/reservation/roles.py`), mettez ce fichier à jour. Ne mettez aucun test dans `src/app/` : Expo Router y prend chaque fichier pour un écran.
+Les tests (`__tests__/`, Jest avec `jest-expo`) vérifient ce que chaque rôle voit : lecture du profil (`src/droits.ts`), onglets, menu latéral et bouton « + » (`src/navigation-droits.ts`), blocs de l'accueil (`src/home.ts`), liens des notifications (`src/notification-links.ts`), statuts proposés (`src/statuts-reservation.ts`), lecture des pages de la liste (`src/pagination.ts`) et des types de notifications (`src/preferences-notifications.ts`). Les réponses du serveur pour chaque rôle sont recopiées dans `__tests__/profils.ts` : si un droit change côté serveur (`lamarge/reservation/roles.py`), mettez ce fichier à jour. Ne mettez aucun test dans `src/app/` : Expo Router y prend chaque fichier pour un écran.
 
 ## Mises à jour sans réinstaller (EAS Update)
 

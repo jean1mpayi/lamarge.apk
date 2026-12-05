@@ -1,6 +1,7 @@
 import { Redirect, router } from "expo-router";
-import { Pressable, Switch, Text, View } from "react-native";
+import { Pressable, ScrollView, Switch, Text, View } from "react-native";
 
+import { NotificationTypes } from "@/components/notification-types";
 import { appToast, getApiErrorMessage } from "@/components/toast";
 import { useAuth } from "@/context/auth-context";
 import { useNotifications } from "@/context/notification-context";
@@ -68,7 +69,10 @@ export default function SettingsScreen() {
   }
 
   return (
-    <View className="flex-1 bg-slate-950 px-5 pt-4">
+    <ScrollView
+      className="flex-1 bg-slate-950"
+      contentContainerClassName="px-5 pb-10 pt-4"
+    >
       <Text className="text-sm font-medium uppercase tracking-widest text-blue-300">
         Compte
       </Text>
@@ -98,29 +102,23 @@ export default function SettingsScreen() {
             thumbColor="#ffffff"
           />
         </View>
-        
-        <View className="flex-1">
-          <Pressable 
-              accessibilityRole="button"
-              onPress={() => router.push("/notifications")}>
-            <Text className="text-base font-bold text-white">
-              Notifications 
-            </Text>
-            <Text className="mt-2 leading-5 text-slate-400">
-              {pushAvailable
-                ? "Recevoir une alerte concernant La marge."
-                : "Les notifications push nécessitent l’application iOS ou Android."}
-            </Text>
-            </Pressable>
-          </View>
-          
-          
-        
-        
-      </View>
-      <View className="mt-8 rounded-3xl border border-slate-800 bg-slate-900 p-5">
 
-      <Text className="text-base font-bold text-white">Session</Text>
+        <Pressable
+          accessibilityRole="button"
+          className="pt-5"
+          onPress={() => router.push("/notifications")}
+        >
+          <Text className="text-base font-bold text-white">Notifications</Text>
+          <Text className="mt-2 leading-5 text-slate-400">
+            Toutes les notifications reçues, lues ou non.
+          </Text>
+        </Pressable>
+      </View>
+
+      <NotificationTypes />
+
+      <View className="mt-6 rounded-3xl border border-slate-800 bg-slate-900 p-5">
+        <Text className="text-base font-bold text-white">Session</Text>
         <Text className="mt-2 leading-5 text-slate-400">
           {profil?.nom
             ? `Connecté en tant que ${profil.nom}.`
@@ -139,10 +137,10 @@ export default function SettingsScreen() {
         >
           <Text className="font-semibold text-rose-300">Se déconnecter</Text>
         </Pressable>
-    </View>
+      </View>
       <Text className="mt-6 text-center text-xs text-slate-500">
         {versionLabel()}
       </Text>
-    </View>
+    </ScrollView>
   );
 }
