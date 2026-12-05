@@ -13,7 +13,7 @@ import {
 
 import api from "@/api";
 import { appToast } from "@/components/toast";
-import { useAuth } from "@/context/auth-context";
+import { useAuth, useDroits } from "@/context/auth-context";
 import {
   categoryLabel,
   dateBadge,
@@ -40,6 +40,7 @@ const periods: { value: EventPeriod; label: string }[] = [
 
 export default function EventsScreen() {
   const { accessToken } = useAuth();
+  const canCreate = useDroits().evenements.ajouter;
   const [period, setPeriod] = useState<EventPeriod>("a_venir");
   const [category, setCategory] = useState<EventCategory | "">("");
   const [events, setEvents] = useState<Evenement[]>([]);
@@ -149,7 +150,7 @@ export default function EventsScreen() {
             Concerts, spectacles et rendez-vous mis en avant par La Marge.
           </Text>
         </View>
-        {accessToken ? (
+        {accessToken && canCreate ? (
           <Pressable
             accessibilityRole="button"
             className="rounded-xl bg-blue-600 px-4 py-3 active:bg-blue-700"

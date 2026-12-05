@@ -26,7 +26,7 @@ import { appToast, getApiErrorMessage } from "@/components/toast";
 import { CurrencyPicker } from "@/components/currency-picker";
 import { FormScrollView } from "@/components/form-scroll-view";
 import { PhoneNumberInput } from "@/components/phone-number-input";
-import { useAuth } from "@/context/auth-context";
+import { useAcces, useAuth } from "@/context/auth-context";
 import { usePacks } from "@/packs";
 import { loadCurrencyOptions, type CurrencyOption } from "@/currency";
 import { composePhoneNumber, DEFAULT_COUNTRY, type Country } from "@/phone";
@@ -117,6 +117,7 @@ function selectedLabel(
 
 export default function Reservation() {
   const { accessToken, isRestoringSession } = useAuth();
+  const acces = useAcces((droits) => droits.reservations.ajouter);
   const packOptions = usePacks();
   const typeOptions = useReservationTypes();
   const { shootingDate: initialShootingDate } = useLocalSearchParams<{
@@ -415,6 +416,9 @@ export default function Reservation() {
   if (!accessToken) {
     return <Redirect href="/login" />;
   }
+  // Écran de gestion : rien tant que les droits ne sont pas connus, puis retour à l'accueil sans le droit.
+  if (acces === "attente") return null;
+  if (acces === "refuse") return <Redirect href="/" />;
 
   const selectOptions =
     activeSelect === "reservation_type"

@@ -11,7 +11,7 @@ import {
 
 import api from "@/api";
 import { appToast, getApiErrorMessage } from "@/components/toast";
-import { useAuth } from "@/context/auth-context";
+import { useAcces, useAuth } from "@/context/auth-context";
 import { FormScrollView } from "@/components/form-scroll-view";
 
 type Transaction = {
@@ -41,6 +41,7 @@ export default function TransactionDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const transactionId = Array.isArray(id) ? id[0] : id;
   const { accessToken, isRestoringSession } = useAuth();
+  const acces = useAcces((droits) => droits.transactions.voir);
   const [transaction, setTransaction] = useState<Transaction | null>(null);
   const [amount, setAmount] = useState("");
   const [detail, setDetail] = useState("");
@@ -150,6 +151,9 @@ export default function TransactionDetailScreen() {
   if (!accessToken) {
     return <Redirect href="/login" />;
   }
+  // Écran de gestion : rien tant que les droits ne sont pas connus, puis retour à l'accueil sans le droit.
+  if (acces === "attente") return null;
+  if (acces === "refuse") return <Redirect href="/" />;
 
   if (isLoading) {
     return (

@@ -19,7 +19,7 @@ import {
 
 import api from "@/api";
 import { appToast } from "@/components/toast";
-import { useAuth } from "@/context/auth-context";
+import { useAcces, useAuth } from "@/context/auth-context";
 import { FormScrollView } from "@/components/form-scroll-view";
 import {
   EVENTS_ENDPOINT,
@@ -140,6 +140,7 @@ function appendImage(
 
 export default function CreateEventScreen() {
   const { accessToken, isRestoringSession } = useAuth();
+  const acces = useAcces((droits) => droits.evenements.ajouter);
   const [form, setForm] = useState<EventForm>(initialForm);
   const [image, setImage] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [startsAt, setStartsAt] = useState<Date | null>(null);
@@ -152,6 +153,9 @@ export default function CreateEventScreen() {
   if (!accessToken) {
     return <Redirect href="/login" />;
   }
+  // Écran de gestion : rien tant que les droits ne sont pas connus, puis retour à l'accueil sans le droit.
+  if (acces === "attente") return null;
+  if (acces === "refuse") return <Redirect href="/" />;
 
   const setField = <K extends keyof EventForm>(key: K, value: EventForm[K]) => {
     setForm((current) => ({ ...current, [key]: value }));

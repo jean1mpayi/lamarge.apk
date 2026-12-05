@@ -4,13 +4,30 @@ import { CalendarPlus, Plus, ReceiptText, Ticket, X } from "lucide-react-native"
 import { type ReactNode, useEffect, useState } from "react";
 import { Animated, Easing, Pressable, StyleSheet, Text, type StyleProp, type ViewStyle, View } from "react-native";
 
-const visibleRoutes = new Set(["index", "reservation", "transaction", "settings"]);
+import { useDroits } from "@/context/auth-context";
+import type { Droits } from "@/droits";
+
+/** Onglets du bas, chacun avec le droit qui l'affiche (lamarge/docs/PLAN_ROLES.md). */
+const tabRoutes: Record<string, (droits: Droits) => boolean> = {
+  index: () => true,
+  reservation: (droits) => droits.reservations.voir,
+  transaction: (droits) => droits.transactions.voir,
+  settings: () => true,
+};
+
+type CreateHref = "/create/Evenement" | "/createReservation" | "/CreateTransactionScreen";
 
 export function CreateTabBar({ descriptors, insets, navigation, state }: BottomTabBarProps) {
+  const droits = useDroits();
   const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
   const [menuProgress] = useState(() => new Animated.Value(0));
-  const routes = state.routes.filter((route) => visibleRoutes.has(route.name));
+  const routes = state.routes.filter((route) => tabRoutes[route.name]?.(droits));
   const currentRoute = state.routes[state.index];
+  // Le bouton « + » ne propose que les créations permises ; il disparaît s'il n'y en a aucune.
+  const canCreateEvent = droits.evenements.ajouter;
+  const canCreateReservation = droits.reservations.ajouter;
+  const canCreateTransaction = droits.transactions.ajouter;
+  const hasCreateAction = canCreateEvent || canCreateReservation || canCreateTransaction;
 
   useEffect(() => {
     Animated.timing(menuProgress, {
@@ -25,44 +42,45 @@ export function CreateTabBar({ descriptors, insets, navigation, state }: BottomT
     return null;
   }
 
-  const handleCreateChoice = (
-    href:
-      | "/create/Evenement"
-      | "/createReservation"
-      | "/CreateTransactionScreen",
-  ) => {
+  const handleCreateChoice = (href: CreateHref) => {
     setIsCreateMenuOpen(false);
     router.push(href);
   };
 
   return (
     <View style={[styles.wrapper, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-      {isCreateMenuOpen ? (
+      {isCreateMenuOpen && hasCreateAction ? (
         <View pointerEvents="box-none" style={styles.createMenu}>
-          <CreateAction
-            icon={<Ticket color="#60a5fa" size={22} />}
-            label="Événement"
-            onPress={() => handleCreateChoice("/create/Evenement")}
-            progress={menuProgress}
-            style={styles.eventAction}
-            delay={0}
-          />
-          <CreateAction
-            icon={<CalendarPlus color="#60a5fa" size={22} />}
-            label="Réservation"
-            onPress={() => handleCreateChoice("/createReservation")}
-            progress={menuProgress}
-            style={styles.reservationAction}
-            delay={0.12}
-          />
-          <CreateAction
-            icon={<ReceiptText color="#60a5fa" size={22} />}
-            label="Transaction"
-            onPress={() => handleCreateChoice("/CreateTransactionScreen")}
-            progress={menuProgress}
-            style={styles.transactionAction}
-            delay={0.24}
-          />
+          {canCreateEvent ? (
+            <CreateAction
+              icon={<Ticket color="#60a5fa" size={22} />}
+              label="Événement"
+              onPress={() => handleCreateChoice("/create/Evenement")}
+              progress={menuProgress}
+              style={styles.eventAction}
+              delay={0}
+            />
+          ) : null}
+          {canCreateReservation ? (
+            <CreateAction
+              icon={<CalendarPlus color="#60a5fa" size={22} />}
+              label="Réservation"
+              onPress={() => handleCreateChoice("/createReservation")}
+              progress={menuProgress}
+              style={styles.reservationAction}
+              delay={0.12}
+            />
+          ) : null}
+          {canCreateTransaction ? (
+            <CreateAction
+              icon={<ReceiptText color="#60a5fa" size={22} />}
+              label="Transaction"
+              onPress={() => handleCreateChoice("/CreateTransactionScreen")}
+              progress={menuProgress}
+              style={styles.transactionAction}
+              delay={0.24}
+            />
+          ) : null}
         </View>
       ) : null}
 
@@ -78,21 +96,23 @@ export function CreateTabBar({ descriptors, insets, navigation, state }: BottomT
           />
         ))}
 
-        <View style={styles.createSlot}>
-          <Pressable
-            accessibilityLabel={isCreateMenuOpen ? "Fermer le menu de création" : "Ouvrir le menu de création"}
-            accessibilityRole="button"
-            onPress={() => setIsCreateMenuOpen((isOpen) => !isOpen)}
-            style={styles.createButton}
-          >
-            {isCreateMenuOpen ? (
-              <X color="#ffffff" size={27} strokeWidth={2.5} />
-            ) : (
-              <Plus color="#ffffff" size={28} strokeWidth={2.5} />
-            )}
-          </Pressable>
-          <View style={styles.indicatorDot} />
-        </View>
+        {hasCreateAction ? (
+          <View style={styles.createSlot}>
+            <Pressable
+              accessibilityLabel={isCreateMenuOpen ? "Fermer le menu de création" : "Ouvrir le menu de création"}
+              accessibilityRole="button"
+              onPress={() => setIsCreateMenuOpen((isOpen) => !isOpen)}
+              style={styles.createButton}
+            >
+              {isCreateMenuOpen ? (
+                <X color="#ffffff" size={27} strokeWidth={2.5} />
+              ) : (
+                <Plus color="#ffffff" size={28} strokeWidth={2.5} />
+              )}
+            </Pressable>
+            <View style={styles.indicatorDot} />
+          </View>
+        ) : null}
 
         {routes.slice(2).map((route) => (
           <TabItem

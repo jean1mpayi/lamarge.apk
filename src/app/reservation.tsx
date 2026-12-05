@@ -22,7 +22,7 @@ import {
   getApiErrorMessage,
   isOfflineApiError,
 } from "@/components/toast";
-import { useAuth } from "@/context/auth-context";
+import { useAuth, useDroits } from "@/context/auth-context";
 import { packLabel, usePacks } from "@/packs";
 import ReservationCalendar from "@/components/reservation-calendar";
 import {
@@ -35,11 +35,12 @@ type Reservation = {
   name: string;
   domain: string;
   reservation_type?: string | null;
-  amount: string;
-  devise: string;
-  devise_label: string;
-  pack: string;
-  payment_method: string;
+  // Absents pour un compte qui ne voit pas les finances (rôle Production).
+  amount?: string;
+  devise?: string;
+  devise_label?: string;
+  pack?: string;
+  payment_method?: string;
   phone_number: string;
   date_of_shooting: string;
   date_of_publication: string;
@@ -114,6 +115,10 @@ const orderingOptions = [
   { label: "Statut A → Z", value: "status" },
   { label: "Pack A → Z", value: "pack" },
 ];
+// Sans le droit de voir les finances, le serveur ignore le tri et le filtre par pack.
+const orderingOptionsWithoutFinances = orderingOptions.filter(
+  (option) => option.value !== "pack",
+);
 
 const initialFilters: ReservationFilters = {
   reservationType: "",
@@ -146,6 +151,10 @@ function optionLabel(
 
 export default function ReservationScreen() {
   const { accessToken, isRestoringSession } = useAuth();
+  const droits = useDroits();
+  const canCreate = droits.reservations.ajouter;
+  const canSeeFinances = droits.voir_finances;
+  const sortOptions = canSeeFinances ? orderingOptions : orderingOptionsWithoutFinances;
   const packs = usePacks();
   const packOptions = [{ label: "Tous les packs", value: "" }, ...packs];
   const typeOptions = useReservationTypes();
@@ -183,7 +192,7 @@ export default function ReservationScreen() {
       if (filters.reservationType) {
         params.reservation_type = filters.reservationType;
       }
-      if (filters.category) {
+      if (filters.category && canSeeFinances) {
         params.category = filters.category;
       }
       if (filters.status) {
@@ -211,7 +220,7 @@ export default function ReservationScreen() {
         appToast.error({ title: "Hors ligne", message });
       }
     }
-  }, [accessToken, filters, search]);
+  }, [accessToken, canSeeFinances, filters, search]);
 
   useFocusEffect(
     useCallback(() => {
@@ -304,12 +313,14 @@ export default function ReservationScreen() {
               Retrouvez ici toutes vos réservations.
             </Text>
           </View>
-          <Pressable
-            className="rounded-xl bg-blue-600 px-4 py-3"
-            onPress={() => router.push("/createReservation")}
-          >
-            <Text className="font-semibold text-white">+ Créer</Text>
-          </Pressable>
+          {canCreate ? (
+            <Pressable
+              className="rounded-xl bg-blue-600 px-4 py-3"
+              onPress={() => router.push("/createReservation")}
+            >
+              <Text className="font-semibold text-white">+ Créer</Text>
+            </Pressable>
+          ) : null}
         </View>
         <View className="flex-row gap-2 rounded-2xl bg-slate-900 p-1">
           {[
@@ -345,7 +356,11 @@ export default function ReservationScreen() {
             className="min-h-12 flex-1 py-3 text-white"
             onChangeText={setSearchInput}
             onSubmitEditing={submitSearch}
-            placeholder="Nom, domaine, téléphone, pack…"
+            placeholder={
+              canSeeFinances
+                ? "Nom, domaine, téléphone, pack…"
+                : "Nom, domaine, téléphone…"
+            }
             placeholderTextColor="#94a3b8"
             returnKeyType="search"
             value={searchInput}
@@ -371,11 +386,14 @@ export default function ReservationScreen() {
           <ReservationCalendar
             accessToken={accessToken}
             refreshKey={calendarRefreshKey}
-            onCreateReservation={(shootingDate) =>
-              router.push({
-                pathname: "/createReservation",
-                params: { shootingDate },
-              })
+            onCreateReservation={
+              canCreate
+                ? (shootingDate) =>
+                    router.push({
+                      pathname: "/createReservation",
+                      params: { shootingDate },
+                    })
+                : undefined
             }
             onOpenReservation={(id) => router.push(`/reservation/${id}`)}
           />
@@ -446,7 +464,7 @@ export default function ReservationScreen() {
                 </Text>
               </View>
             ) : null}
-            {filters.category ? (
+            {filters.category && canSeeFinances ? (
               <View className="rounded-full bg-blue-500/15 px-3 py-2">
                 <Text className="text-xs font-semibold text-blue-300">
                   {optionLabel(packOptions, filters.category)}
@@ -495,16 +513,20 @@ export default function ReservationScreen() {
               Aucune réservation
             </Text>
             <Text className="mt-2 text-center leading-5 text-slate-400">
-              Créez votre première réservation pour démarrer votre planning.
+              {canCreate
+                ? "Créez votre première réservation pour démarrer votre planning."
+                : "Les réservations apparaîtront ici dès leur enregistrement."}
             </Text>
-            <Pressable
-              className="mt-5 rounded-xl bg-blue-600 px-5 py-3 active:bg-blue-700"
-              onPress={() => router.push("/createReservation")}
-            >
-              <Text className="font-semibold text-white">
-                Créer une réservation
-              </Text>
-            </Pressable>
+            {canCreate ? (
+              <Pressable
+                className="mt-5 rounded-xl bg-blue-600 px-5 py-3 active:bg-blue-700"
+                onPress={() => router.push("/createReservation")}
+              >
+                <Text className="font-semibold text-white">
+                  Créer une réservation
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
 
@@ -587,21 +609,27 @@ export default function ReservationScreen() {
                     <Text className="mt-1 font-semibold text-slate-100">
                       {reservation.date_of_publication}
                     </Text>
-                    <Text className="mt-1 text-sm text-slate-400">
-                      {packLabel(packs, reservation.pack)}
-                    </Text>
+                    {canSeeFinances && reservation.pack ? (
+                      <Text className="mt-1 text-sm text-slate-400">
+                        {packLabel(packs, reservation.pack)}
+                      </Text>
+                    ) : null}
                   </View>
                 </View>
 
                 <View className="flex-row items-center justify-between rounded-2xl bg-slate-800/50 px-4 py-3">
-                  <View>
-                    <Text className="text-xs uppercase tracking-wide text-slate-500">
-                      Paiement
-                    </Text>
-                    <Text className="mt-1 font-semibold text-slate-100">
-                      {reservation.amount} {reservation.devise}
-                    </Text>
-                  </View>
+                  {canSeeFinances ? (
+                    <View>
+                      <Text className="text-xs uppercase tracking-wide text-slate-500">
+                        Paiement
+                      </Text>
+                      <Text className="mt-1 font-semibold text-slate-100">
+                        {reservation.amount} {reservation.devise}
+                      </Text>
+                    </View>
+                  ) : (
+                    <View />
+                  )}
                   <View className="items-end">
                     <Text className="text-xs uppercase tracking-wide text-slate-500">
                       Contact
@@ -678,31 +706,33 @@ export default function ReservationScreen() {
                   </View>
                 </View>
 
-                <View className="gap-3">
-                  <Text className="text-sm font-bold text-slate-200">Pack</Text>
-                  <View className="flex-row flex-wrap gap-2">
-                    {packOptions.map((option) => (
-                      <Pressable
-                        key={option.value || "all-packs"}
-                        className={`rounded-xl border px-3 py-3 ${
-                          draftFilters.category === option.value
-                            ? "border-blue-400 bg-blue-500/20"
-                            : "border-slate-700 bg-slate-800"
-                        }`}
-                        onPress={() =>
-                          setDraftFilters((currentFilters) => ({
-                            ...currentFilters,
-                            category: option.value,
-                          }))
-                        }
-                      >
-                        <Text className="text-sm text-slate-100">
-                          {option.label}
-                        </Text>
-                      </Pressable>
-                    ))}
+                {canSeeFinances ? (
+                  <View className="gap-3">
+                    <Text className="text-sm font-bold text-slate-200">Pack</Text>
+                    <View className="flex-row flex-wrap gap-2">
+                      {packOptions.map((option) => (
+                        <Pressable
+                          key={option.value || "all-packs"}
+                          className={`rounded-xl border px-3 py-3 ${
+                            draftFilters.category === option.value
+                              ? "border-blue-400 bg-blue-500/20"
+                              : "border-slate-700 bg-slate-800"
+                          }`}
+                          onPress={() =>
+                            setDraftFilters((currentFilters) => ({
+                              ...currentFilters,
+                              category: option.value,
+                            }))
+                          }
+                        >
+                          <Text className="text-sm text-slate-100">
+                            {option.label}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
                   </View>
-                </View>
+                ) : null}
 
                 <View className="gap-3">
                   <Text className="text-sm font-bold text-slate-200">
@@ -790,7 +820,7 @@ export default function ReservationScreen() {
                     Trier par
                   </Text>
                   <View className="gap-2">
-                    {orderingOptions.map((option) => (
+                    {sortOptions.map((option) => (
                       <Pressable
                         key={option.value}
                         className={`flex-row items-center justify-between rounded-xl border px-4 py-4 ${

@@ -36,7 +36,7 @@ import { captureRef } from "react-native-view-shot";
 
 import api from "@/api";
 import { appToast, getApiErrorMessage } from "@/components/toast";
-import { useAuth } from "@/context/auth-context";
+import { useAcces, useAuth } from "@/context/auth-context";
 import { formatMoney, shortDateLabel } from "@/format";
 import { formatPhoneNumber, useCountries } from "@/phone";
 
@@ -118,6 +118,7 @@ export default function ReservationTicketScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const reservationId = Array.isArray(id) ? id[0] : id;
   const { accessToken, isRestoringSession } = useAuth();
+  const acces = useAcces((droits) => droits.reservations.voir && droits.voir_finances);
   const countries = useCountries();
   const { width: screenWidth } = useWindowDimensions();
   const exportRef = useRef<View>(null);
@@ -185,6 +186,9 @@ export default function ReservationTicketScreen() {
 
   if (isRestoringSession) return null;
   if (!accessToken) return <Redirect href="/login" />;
+  // Écran de gestion : rien tant que les droits ne sont pas connus, puis retour à l'accueil sans le droit.
+  if (acces === "attente") return null;
+  if (acces === "refuse") return <Redirect href="/" />;
 
   if (error || !ticket || !(fontsLoaded || fontError)) {
     return (

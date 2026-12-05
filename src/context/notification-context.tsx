@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import { router, usePathname } from "expo-router";
@@ -46,8 +47,14 @@ function readCount(data: unknown) {
 }
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
-  const { accessToken } = useAuth();
+  const { accessToken, profil } = useAuth();
   const pathname = usePathname();
+  // Droits lus au moment de l'appui, sans réabonner les écouteurs. Pas encore connus (ouverture de
+  // l'app par la notification) : le lien est suivi et l'écran visé vérifie lui-même le droit.
+  const droitsRef = useRef(profil?.droits);
+  useEffect(() => {
+    droitsRef.current = profil?.droits;
+  }, [profil]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [pushEnabled, setPushEnabled] = useState(false);
 
@@ -130,7 +137,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           )
           .catch(() => undefined);
       }
-      router.push(notificationTarget(data));
+      router.push(notificationTarget(data, droitsRef.current));
       void refreshUnreadCount();
     };
     const receivedSubscription = Notifications.addNotificationReceivedListener(

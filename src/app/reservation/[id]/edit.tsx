@@ -18,7 +18,7 @@ import api from "@/api";
 import { FormScrollView } from "@/components/form-scroll-view";
 import { PhoneNumberInput } from "@/components/phone-number-input";
 import { appToast, getApiErrorMessage } from "@/components/toast";
-import { useAuth } from "@/context/auth-context";
+import { useAcces, useAuth } from "@/context/auth-context";
 import { usePacks } from "@/packs";
 import {
   composePhoneNumber,
@@ -89,6 +89,7 @@ export default function EditReservationScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const reservationId = Array.isArray(id) ? id[0] : id;
   const { accessToken, isRestoringSession } = useAuth();
+  const acces = useAcces((droits) => droits.reservations.modifier);
   const packOptions = usePacks();
   const typeOptions = useReservationTypes();
 
@@ -231,6 +232,9 @@ export default function EditReservationScreen() {
   if (!accessToken) {
     return <Redirect href="/login" />;
   }
+  // Écran de gestion : rien tant que les droits ne sont pas connus, puis retour à l'accueil sans le droit.
+  if (acces === "attente") return null;
+  if (acces === "refuse") return <Redirect href="/" />;
 
   if (isLoading) {
     return (

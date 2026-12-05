@@ -7,7 +7,7 @@ import { useNotifications } from "@/context/notification-context";
 import { useState } from "react";
 
 export default function SettingsScreen() {
-  const { accessToken, isRestoringSession, signOut } = useAuth();
+  const { accessToken, isRestoringSession, profil, signOut } = useAuth();
   const {
     disablePushNotifications,
     enablePushNotifications,
@@ -121,8 +121,17 @@ export default function SettingsScreen() {
 
       <Text className="text-base font-bold text-white">Session</Text>
         <Text className="mt-2 leading-5 text-slate-400">
-          Vous êtes actuellement connecté.
+          {profil?.nom
+            ? `Connecté en tant que ${profil.nom}.`
+            : "Vous êtes actuellement connecté."}
         </Text>
+        {profil?.role_label ? (
+          <View className="mt-3 self-start rounded-full bg-slate-800 px-3 py-1.5">
+            <Text className="text-xs font-semibold text-slate-200">
+              Compte {profil.role_label}
+            </Text>
+          </View>
+        ) : null}
         <Pressable
           className="mt-5 items-center rounded-xl bg-rose-500/15 px-4 py-4 active:bg-rose-500/25"
           onPress={handleSignOut}

@@ -20,44 +20,52 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useAuth } from "@/context/auth-context";
+import { useAuth, useDroits } from "@/context/auth-context";
 import { useNotifications } from "@/context/notification-context";
+import type { Droits } from "@/droits";
 
+/** Entrées du menu, chacune avec le droit qui l'affiche (lamarge/docs/PLAN_ROLES.md). */
 const menuItems = [
   {
     label: "Réservations",
     description: "Liste des réservations",
     href: "/reservation" as const,
     Icon: CalendarDays,
+    visible: (droits: Droits) => droits.reservations.voir,
   },
   {
     label: "Articles",
     description: "Liste et validation des articles",
     href: "/articles" as const,
     Icon: FileText,
+    visible: (droits: Droits) => droits.articles.voir,
   },
   {
     label: "Événements",
     description: "Agenda des événements",
     href: "/evenements" as const,
     Icon: Ticket,
+    visible: (droits: Droits) => droits.evenements.voir,
   },
   {
     label: "Transactions",
     description: "Liste des transactions",
     href: "/transaction" as const,
     Icon: ReceiptText,
+    visible: (droits: Droits) => droits.transactions.voir,
   },
   {
     label: "Réglages",
     description: "Préférences du compte",
     href: "/settings" as const,
     Icon: Settings,
+    visible: () => true,
   },
 ];
 
 export function AppDrawer() {
-  const { accessToken } = useAuth();
+  const { accessToken, profil } = useAuth();
+  const droits = useDroits();
   const { unreadCount } = useNotifications();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
@@ -139,9 +147,14 @@ export function AppDrawer() {
             ]}
           >
             <View style={styles.panelHeader}>
-              <View>
+              <View style={styles.panelHeaderText}>
                 <Text style={styles.eyebrow}>LA MARGE</Text>
                 <Text style={styles.title}>Navigation</Text>
+                {profil?.nom ? (
+                  <Text numberOfLines={1} style={styles.account}>
+                    {profil.nom} · {profil.role_label}
+                  </Text>
+                ) : null}
               </View>
               <Pressable
                 accessibilityLabel="Fermer le menu"
@@ -155,7 +168,9 @@ export function AppDrawer() {
             </View>
 
             <View style={styles.menuList}>
-              {menuItems.map(({ description, href, Icon, label }) => {
+              {menuItems
+                .filter((item) => item.visible(droits))
+                .map(({ description, href, Icon, label }) => {
                 const isActive = pathname.startsWith(href);
 
                 return (
@@ -197,6 +212,11 @@ export function AppDrawer() {
 }
 
 const styles = StyleSheet.create({
+  account: {
+    color: "#94a3b8",
+    fontSize: 13,
+    marginTop: 4,
+  },
   backdrop: {
     ...StyleSheet.absoluteFill,
     backgroundColor: "rgba(2, 6, 23, 0.62)",
@@ -219,6 +239,8 @@ const styles = StyleSheet.create({
     color: "#f8fafc",
     fontSize: 15,
     fontWeight: "800",
+    // Le titre couvre toute la barre : il laisse passer les touchers vers les boutons menu et notifications.
+    pointerEvents: "none",
     position: "absolute",
     textAlign: "center",
     width: "100%",
@@ -309,6 +331,10 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 0,
     width: "82%",
+  },
+  panelHeaderText: {
+    flex: 1,
+    paddingRight: 12,
   },
   panelHeader: {
     alignItems: "center",

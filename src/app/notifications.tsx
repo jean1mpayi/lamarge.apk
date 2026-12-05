@@ -16,8 +16,9 @@ import {
   getApiErrorMessage,
   isOfflineApiError,
 } from "@/components/toast";
-import { useAuth } from "@/context/auth-context";
+import { useAuth, useDroits } from "@/context/auth-context";
 import { useNotifications } from "@/context/notification-context";
+import type { Droits } from "@/droits";
 import { notificationTarget } from "@/notification-links";
 
 type Notification = {
@@ -61,17 +62,18 @@ function getTransactionId(notification: Notification) {
 }
 
 /** Rappel → réservation, transaction → sa fiche ; sinon on reste sur la liste. */
-function getNotificationTarget(notification: Notification) {
+function getNotificationTarget(notification: Notification, droits: Droits) {
   const transactionId = getTransactionId(notification);
   const data = transactionId
     ? { ...notification.data, transaction_id: transactionId }
     : (notification.data ?? {});
-  const target = notificationTarget(data);
+  const target = notificationTarget(data, droits);
   return target === "/notifications" ? null : target;
 }
 
 export default function NotificationsScreen() {
   const { accessToken, isRestoringSession } = useAuth();
+  const droits = useDroits();
   const { refreshUnreadCount } = useNotifications();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -147,7 +149,7 @@ export default function NotificationsScreen() {
       }
     }
 
-    const target = getNotificationTarget(notification);
+    const target = getNotificationTarget(notification, droits);
     if (target) router.push(target);
   };
 

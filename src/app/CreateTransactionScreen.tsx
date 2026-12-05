@@ -11,7 +11,7 @@ import {
 import api from "@/api";
 import { appToast, getApiErrorMessage } from "@/components/toast";
 import { CurrencyPicker } from "@/components/currency-picker";
-import { useAuth } from "@/context/auth-context";
+import { useAcces, useAuth } from "@/context/auth-context";
 import { FormScrollView } from "@/components/form-scroll-view";
 import { loadCurrencyOptions, type CurrencyOption } from "@/currency";
 
@@ -31,6 +31,7 @@ const initialForm: TransactionForm = {
 
 export default function CreateTransactionScreen() {
   const { accessToken, isRestoringSession } = useAuth();
+  const acces = useAcces((droits) => droits.transactions.ajouter || droits.transactions.modifier);
   const [form, setForm] = useState(initialForm);
   const [currencies, setCurrencies] = useState<CurrencyOption[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -107,6 +108,9 @@ export default function CreateTransactionScreen() {
 
   if (isRestoringSession) return null;
   if (!accessToken) return <Redirect href="/login" />;
+  // Écran de gestion : rien tant que les droits ne sont pas connus, puis retour à l'accueil sans le droit.
+  if (acces === "attente") return null;
+  if (acces === "refuse") return <Redirect href="/" />;
 
   return (
     <FormScrollView

@@ -25,7 +25,8 @@ export type ReservationCalendarItem = {
 type ReservationCalendarProps = {
   accessToken: string;
   refreshKey: number;
-  onCreateReservation: (shootingDate: string) => void;
+  /** Absent pour un compte qui ne peut pas créer de réservation : pas de bouton « Ajouter un tournage ». */
+  onCreateReservation?: (shootingDate: string) => void;
   onOpenReservation: (id: string) => void;
 };
 
@@ -376,22 +377,24 @@ export default function ReservationCalendar({
               >
                 <Text className="font-semibold text-slate-200">Fermer</Text>
               </Pressable>
-              <Pressable
-                className={`flex-1 items-center rounded-xl px-4 py-3 ${
-                  dayIsFull ? "bg-slate-700" : "bg-blue-600"
-                }`}
-                disabled={dayIsFull}
-                onPress={() => {
-                  if (selectedDay) {
-                    onCreateReservation(selectedDay);
-                    setSelectedDay(null);
-                  }
-                }}
-              >
-                <Text className="text-center font-semibold text-white">
-                  {dayIsFull ? "Journée complète" : "+ Ajouter un tournage"}
-                </Text>
-              </Pressable>
+              {onCreateReservation ? (
+                <Pressable
+                  className={`flex-1 items-center rounded-xl px-4 py-3 ${
+                    dayIsFull ? "bg-slate-700" : "bg-blue-600"
+                  }`}
+                  disabled={dayIsFull}
+                  onPress={() => {
+                    if (selectedDay) {
+                      onCreateReservation(selectedDay);
+                      setSelectedDay(null);
+                    }
+                  }}
+                >
+                  <Text className="text-center font-semibold text-white">
+                    {dayIsFull ? "Journée complète" : "+ Ajouter un tournage"}
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           </View>
         </View>

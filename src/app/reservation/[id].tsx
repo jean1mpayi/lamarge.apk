@@ -13,7 +13,7 @@ import {
 
 import api from "@/api";
 import { appToast, getApiErrorMessage } from "@/components/toast";
-import { useAuth } from "@/context/auth-context";
+import { useAuth, useDroits } from "@/context/auth-context";
 import { packLabel, usePacks } from "@/packs";
 import { formatPhoneNumber, useCountries, whatsappUrl } from "@/phone";
 import {
@@ -26,11 +26,12 @@ type Reservation = {
   name: string;
   domain: string;
   reservation_type?: string | null;
-  amount: string;
-  devise: string;
-  devise_label: string;
-  pack: string;
-  payment_method: string;
+  // Absents pour un compte qui ne voit pas les finances (rôle Production).
+  amount?: string;
+  devise?: string;
+  devise_label?: string;
+  pack?: string;
+  payment_method?: string;
   phone_number: string;
   date_of_shooting: string;
   date_of_publication: string;
@@ -52,6 +53,10 @@ export default function ReservationDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const reservationId = Array.isArray(id) ? id[0] : id;
   const { accessToken, isRestoringSession } = useAuth();
+  const droits = useDroits();
+  const canEdit = droits.reservations.modifier;
+  // Le ticket et les lignes Pack, Montant et Paiement demandent le droit de voir les finances.
+  const canSeeFinances = droits.voir_finances;
   const packs = usePacks();
   const typeOptions = useReservationTypes();
   const countries = useCountries();
@@ -170,12 +175,20 @@ export default function ReservationDetailScreen() {
           >
             <Text className="font-semibold text-white">Retour</Text>
           </Pressable>
-          <Pressable
-            className="rounded-xl bg-blue-600 px-4 py-3"
-            onPress={() => router.push(`/reservation/${reservation.id}/edit`)}
-          >
-            <Text className="font-semibold text-white">Modifier</Text>
-          </Pressable>
+          {canEdit ? (
+            <Pressable
+              className="rounded-xl bg-blue-600 px-4 py-3"
+              onPress={() => router.push(`/reservation/${reservation.id}/edit`)}
+            >
+              <Text className="font-semibold text-white">Modifier</Text>
+            </Pressable>
+          ) : (
+            <View className="rounded-full bg-slate-800 px-3 py-2">
+              <Text className="text-xs font-semibold text-slate-300">
+                Lecture seule
+              </Text>
+            </View>
+          )}
         </View>
 
         <View className="rounded-3xl bg-blue-600 p-6">
@@ -202,8 +215,8 @@ export default function ReservationDetailScreen() {
               <Text className="font-semibold text-white">Contacter</Text>
             </Pressable>
           ) : null}
-          {/* Pas de ticket pour une réservation annulée. */}
-          {reservation.status !== "annulé" ? (
+          {/* Pas de ticket pour une réservation annulée, ni sans le droit de voir les finances. */}
+          {canSeeFinances && reservation.status !== "annulé" ? (
             <Pressable
               accessibilityRole="button"
               className="min-h-12 flex-1 flex-row items-center justify-center gap-2 rounded-xl bg-slate-800 px-4 py-3 active:bg-slate-700"
@@ -222,15 +235,17 @@ export default function ReservationDetailScreen() {
           <Text className="mt-2 text-xl font-bold text-white">
             {statusLabel}
           </Text>
-          <Pressable
-            className="mt-4 items-center rounded-xl bg-slate-800 py-3 active:bg-slate-700"
-            disabled={isUpdatingStatus}
-            onPress={() => setIsStatusOpen(true)}
-          >
-            <Text className="font-semibold text-blue-300">
-              {isUpdatingStatus ? "Mise à jour…" : "Faire évoluer le statut"}
-            </Text>
-          </Pressable>
+          {canEdit ? (
+            <Pressable
+              className="mt-4 items-center rounded-xl bg-slate-800 py-3 active:bg-slate-700"
+              disabled={isUpdatingStatus}
+              onPress={() => setIsStatusOpen(true)}
+            >
+              <Text className="font-semibold text-blue-300">
+                {isUpdatingStatus ? "Mise à jour…" : "Faire évoluer le statut"}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
 
         {error ? <Text className="text-rose-300">{error}</Text> : null}
@@ -246,24 +261,28 @@ export default function ReservationDetailScreen() {
               {typeLabel ?? "Non renseigné"}
             </Text>
           </View>
-          <View className="flex-row justify-between">
-            <Text className="text-slate-400">Pack</Text>
-            <Text className="font-semibold text-white">
-              {packLabel(packs, reservation.pack)}
-            </Text>
-          </View>
-          <View className="flex-row justify-between">
-            <Text className="text-slate-400">Montant</Text>
-            <Text className="font-semibold text-white">
-              {reservation.amount} {reservation.devise}
-            </Text>
-          </View>
-          <View className="flex-row justify-between">
-            <Text className="text-slate-400">Paiement</Text>
-            <Text className="font-semibold text-white">
-              {reservation.payment_method}
-            </Text>
-          </View>
+          {canSeeFinances ? (
+            <>
+              <View className="flex-row justify-between">
+                <Text className="text-slate-400">Pack</Text>
+                <Text className="font-semibold text-white">
+                  {reservation.pack ? packLabel(packs, reservation.pack) : "–"}
+                </Text>
+              </View>
+              <View className="flex-row justify-between">
+                <Text className="text-slate-400">Montant</Text>
+                <Text className="font-semibold text-white">
+                  {reservation.amount} {reservation.devise}
+                </Text>
+              </View>
+              <View className="flex-row justify-between">
+                <Text className="text-slate-400">Paiement</Text>
+                <Text className="font-semibold text-white">
+                  {reservation.payment_method}
+                </Text>
+              </View>
+            </>
+          ) : null}
           <View className="h-px bg-slate-800" />
           <View className="flex-row justify-between">
             <Text className="text-slate-400">Tournage</Text>
@@ -290,7 +309,7 @@ export default function ReservationDetailScreen() {
       <Modal
         transparent
         animationType="slide"
-        visible={isStatusOpen}
+        visible={canEdit && isStatusOpen}
         onRequestClose={() => setIsStatusOpen(false)}
       >
         <View className="flex-1 justify-end bg-black/60">

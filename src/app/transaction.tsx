@@ -19,7 +19,7 @@ import {
   getApiErrorMessage,
   isOfflineApiError,
 } from "@/components/toast";
-import { useAuth } from "@/context/auth-context";
+import { useAcces, useAuth } from "@/context/auth-context";
 import { loadCurrencyOptions, type CurrencyOption } from "@/currency";
 
 type Transaction = {
@@ -70,6 +70,7 @@ function formatDate(value: string) {
 
 export default function TransactionsScreen() {
   const { accessToken, isRestoringSession } = useAuth();
+  const acces = useAcces((droits) => droits.transactions.voir);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [currencies, setCurrencies] = useState<CurrencyOption[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -192,6 +193,9 @@ export default function TransactionsScreen() {
   if (!accessToken) {
     return <Redirect href="/login" />;
   }
+  // Écran de gestion : rien tant que les droits ne sont pas connus, puis retour à l'accueil sans le droit.
+  if (acces === "attente") return null;
+  if (acces === "refuse") return <Redirect href="/" />;
 
   if (isLoading) {
     return (
