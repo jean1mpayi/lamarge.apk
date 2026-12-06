@@ -7,14 +7,39 @@ import {
   combine,
   defaultStart,
   type EventForm,
+  etapeAReprendre,
   eventFormProblem,
   initialForm,
   joinWithEt,
+  problemeEtape,
 } from "@/event-form";
 
 const debut = new Date(2026, 11, 20, 20, 0);
 const rempli: EventForm = { ...initialForm, title: "Concert", venue_name: "Salle des fêtes" };
 const dates = { startsAt: debut, endsAt: null, doorsOpenAt: null };
+
+describe("étapes de la création", () => {
+  it("ne contrôle à chaque étape que ses propres champs", () => {
+    const vide = { startsAt: null, endsAt: null, doorsOpenAt: null };
+    expect(problemeEtape(1, initialForm, false, vide)?.message).toBe("Ajoutez le titre et l’image.");
+    expect(problemeEtape(1, rempli, true, vide)).toBeNull();
+    expect(problemeEtape(2, { ...rempli, venue_name: " " }, true, vide)?.message).toBe(
+      "Ajoutez la date de début et le lieu.",
+    );
+    expect(problemeEtape(2, { ...rempli, map_url: "maps" }, true, dates)?.title).toBe("Lien invalide");
+    // Billetterie et contact : rien d'obligatoire, seulement des valeurs mal formées.
+    expect(problemeEtape(3, initialForm, false, vide)).toBeNull();
+    expect(problemeEtape(3, { ...rempli, price_from: "-5" }, true, dates)?.title).toBe("Prix invalide");
+  });
+
+  it("contrôle tout à la dernière étape et dit où reprendre", () => {
+    expect(problemeEtape(4, rempli, true, dates)).toBeNull();
+    expect(problemeEtape(4, rempli, false, dates)?.title).toBe("Formulaire incomplet");
+    expect(etapeAReprendre(rempli, false, dates)).toBe(1);
+    expect(etapeAReprendre({ ...rempli, contact_email: "contact@" }, true, dates)).toBe(3);
+    expect(etapeAReprendre(rempli, true, dates)).toBeNull();
+  });
+});
 
 describe("contrôle avant envoi", () => {
   it("cite tous les champs obligatoires manquants dans un seul message", () => {

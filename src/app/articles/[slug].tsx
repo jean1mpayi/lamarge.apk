@@ -1,4 +1,4 @@
-import { Redirect, router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { Redirect, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
@@ -35,6 +35,7 @@ import { ArticleReviewActions } from "@/components/article-review-actions";
 import { appToast, getApiErrorMessage } from "@/components/toast";
 import { FormScrollView } from "@/components/form-scroll-view";
 import { useAcces, useAuth, useDroits } from "@/context/auth-context";
+import { retour } from "@/navigation";
 
 type ArticleComment = {
   id: string | number;
@@ -442,7 +443,7 @@ function ArticleDetailContent() {
     try {
       await deleteArticle(current.slug);
       appToast.success({ title: "Article supprimé" });
-      router.navigate("/articles");
+      retour("/articles");
     } catch (requestError) {
       appToast.error({
         title: "Suppression impossible",
@@ -487,7 +488,7 @@ function ArticleDetailContent() {
           <Pressable
             accessibilityRole="button"
             className="rounded-lg bg-slate-800 px-4 py-3"
-            onPress={() => router.navigate("/articles")}
+            onPress={() => retour("/articles")}
           >
             <Text className="font-semibold text-white">Retour</Text>
           </Pressable>
@@ -521,7 +522,7 @@ function ArticleDetailContent() {
         <Pressable
           accessibilityRole="button"
           className="rounded-lg bg-slate-800 px-3 py-2"
-          onPress={() => router.navigate("/articles")}
+          onPress={() => retour("/articles")}
         >
           <Text className="font-medium text-white">Retour</Text>
         </Pressable>

@@ -1,4 +1,4 @@
-/** Briques d'interface de l'accueil (src/app/index.tsx) : sections, listes groupées, pastilles, ébauche. */
+/** Briques d'interface de l'accueil (src/app/(tabs)/index.tsx) : sections, listes groupées, pastilles, ébauche. */
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 

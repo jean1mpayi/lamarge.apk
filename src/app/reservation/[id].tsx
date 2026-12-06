@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { CalendarPlus, MessageCircle, Ticket } from "lucide-react-native";
 import {
   ActivityIndicator,
-  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -30,6 +29,7 @@ import {
   statutLabel,
   statutsPermis,
 } from "@/statuts-reservation";
+import { ouvrirWhatsapp } from "@/whatsapp";
 
 type Reservation = {
   id: string;
@@ -212,7 +212,7 @@ function ReservationDetailContent() {
   const openWhatsapp = async () => {
     if (!whatsappLink) return;
     try {
-      await Linking.openURL(whatsappLink);
+      await ouvrirWhatsapp(whatsappLink);
     } catch {
       appToast.error({
         title: "WhatsApp indisponible",

@@ -13,6 +13,7 @@ import { AppState, Platform } from "react-native";
 
 import api from "@/api";
 import { useAuth } from "@/context/auth-context";
+import { allerALOnglet } from "@/navigation";
 import { notificationTarget, stringValue } from "@/notification-links";
 import {
   arePushNotificationsDisabled,
@@ -137,7 +138,10 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           )
           .catch(() => undefined);
       }
-      router.push(notificationTarget(data, droitsRef.current));
+      // Une fiche s'empile sur l'écran en cours ; la liste des notifications est une rubrique des onglets.
+      const cible = notificationTarget(data, droitsRef.current);
+      if (cible === "/notifications") allerALOnglet(cible);
+      else router.push(cible);
       void refreshUnreadCount();
     };
     const receivedSubscription = Notifications.addNotificationReceivedListener(

@@ -1,7 +1,8 @@
 /**
- * Fenêtre « Filtres et tri » de la liste des réservations (src/app/reservation.tsx). Les choix restent en brouillon
+ * Fenêtre « Filtres et tri » de la liste des réservations (src/app/(tabs)/reservation.tsx). Les choix restent en brouillon
  * jusqu'à « Appliquer » ; l'écran la recrée à chaque ouverture (`key`) pour repartir des filtres en cours. Sans le
- * droit de voir les finances, ni filtre ni tri par pack.
+ * droit de voir les finances, ni filtre ni tri par pack. Par défaut : le mois du calendrier, statuts « En cours »
+ * (sans publiés ni annulés, src/reservation-list.ts).
  */
 import DateTimePicker, {
   type DateTimePickerChangeEvent,
@@ -13,15 +14,11 @@ import type { ChoiceOption } from "@/choices";
 import {
   formatDate,
   initialFilters,
+  periodOptions,
   type ReservationFilters,
   sortOptionsFor,
+  statusFilterOptions,
 } from "@/reservation-list";
-import { STATUTS } from "@/statuts-reservation";
-
-const statusOptions: ChoiceOption[] = [
-  { label: "Tous les statuts", value: "" },
-  ...STATUTS.map((statut) => ({ label: statut.label, value: statut.value })),
-];
 
 type Props = {
   visible: boolean;
@@ -139,11 +136,26 @@ export function ReservationFiltersModal({
 
               <View className="gap-3">
                 <Text className="text-sm font-bold text-slate-200">Statut</Text>
+                <Text className="-mt-1 text-xs leading-4 text-slate-400">
+                  « En cours » masque les tournages publiés et annulés.
+                </Text>
                 <OptionChips
-                  allKey="all-statuses"
+                  allKey="en-cours"
                   onSelect={(value) => update({ status: value })}
-                  options={statusOptions}
+                  options={statusFilterOptions}
                   selected={draft.status}
+                />
+              </View>
+
+              <View className="gap-3">
+                <Text className="text-sm font-bold text-slate-200">Période</Text>
+                <OptionChips
+                  allKey="mois"
+                  onSelect={(value) =>
+                    update({ period: value === "toutes" ? "toutes" : "mois" })
+                  }
+                  options={periodOptions}
+                  selected={draft.period}
                 />
               </View>
 
@@ -160,7 +172,7 @@ export function ReservationFiltersModal({
                     <Text className="text-slate-100">
                       {draft.shootingDate
                         ? formatDate(draft.shootingDate)
-                        : "Toutes les dates"}
+                        : "Choisir un jour précis"}
                     </Text>
                   </Pressable>
                   {draft.shootingDate ? (

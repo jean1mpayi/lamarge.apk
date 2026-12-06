@@ -5,6 +5,7 @@ import { isAxiosError } from "axios";
 import {
   Redirect,
   router,
+  Stack,
   useFocusEffect,
   useLocalSearchParams,
 } from "expo-router";
@@ -29,6 +30,7 @@ import { PhoneNumberInput } from "@/components/phone-number-input";
 import { useAcces, useAuth } from "@/context/auth-context";
 import { usePacks } from "@/packs";
 import { loadCurrencyOptions, type CurrencyOption } from "@/currency";
+import { allerALOnglet } from "@/navigation";
 import { composePhoneNumber, DEFAULT_COUNTRY, type Country } from "@/phone";
 import { useReservationTypes } from "@/reservation-types";
 
@@ -355,7 +357,7 @@ export default function Reservation() {
       setStep(1);
       const message = "La réservation a été créée avec succès.";
       setSuccess(message);
-      router.replace("/reservation");
+      allerALOnglet("/reservation");
       appToast.success({ title: "Réservation créée", message });
     } catch (requestError) {
       const message = getApiErrorMessage(
@@ -435,6 +437,8 @@ export default function Reservation() {
 
   return (
     <View className="flex-1 bg-slate-950">
+      {/* Sur iPhone, glisser depuis le bord ne quitte le formulaire qu'à la première étape. */}
+      <Stack.Screen options={{ gestureEnabled: step === 1 }} />
       <FormScrollView contentContainerClassName="gap-4 px-6 py-16">
         <View className="mb-2 flex-row items-start justify-between gap-3">
           <View className="flex-1">

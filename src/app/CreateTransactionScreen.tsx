@@ -14,6 +14,7 @@ import { CurrencyPicker } from "@/components/currency-picker";
 import { useAcces, useAuth } from "@/context/auth-context";
 import { FormScrollView } from "@/components/form-scroll-view";
 import { loadCurrencyOptions, type CurrencyOption } from "@/currency";
+import { allerALOnglet } from "@/navigation";
 
 type TransactionForm = {
   amount: string;
@@ -93,7 +94,7 @@ export default function CreateTransactionScreen() {
         { headers: { Authorization: `Bearer ${accessToken}` } },
       );
       appToast.success({ title: "Transaction créée" });
-      router.replace("/transaction");
+      allerALOnglet("/transaction");
     } catch (requestError) {
       const message = getApiErrorMessage(
         requestError,

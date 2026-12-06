@@ -1,5 +1,5 @@
 /**
- * Carte d'une réservation dans la liste (src/app/reservation.tsx). Sans le droit de voir les finances (rôle
+ * Carte d'une réservation dans la liste (src/app/(tabs)/reservation.tsx). Sans le droit de voir les finances (rôle
  * Production), ni pack ni montant : le serveur ne les envoie d'ailleurs pas.
  */
 import { Pressable, Text, View } from "react-native";

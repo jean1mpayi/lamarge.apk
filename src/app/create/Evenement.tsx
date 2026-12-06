@@ -1,51 +1,47 @@
 /**
- * Création d'un événement. Valeurs de départ, contrôle et corps envoyé : src/event-form.ts ; champs :
- * src/components/event-form-fields.tsx.
+ * Création d'un événement en quatre étapes : présentation, date et lieu, billetterie et contact, publication
+ * (avec récapitulatif). Chaque étape est contrôlée avant de passer à la suivante ; « Retour » et le bouton retour
+ * d'Android reviennent à l'étape précédente. Règles, contrôle et corps envoyé : src/event-form.ts ; étapes :
+ * src/components/event-form-steps.tsx.
  */
 import DateTimePicker, {
   type DateTimePickerChangeEvent,
 } from "@react-native-community/datetimepicker";
 import * as ImagePicker from "expo-image-picker";
-import { Redirect, router } from "expo-router";
-import { ImagePlus, Trash2 } from "lucide-react-native";
-import { useState } from "react";
-import { ActivityIndicator, Image, Platform, Pressable, Text, View } from "react-native";
+import { Redirect, router, Stack, useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
+import { ActivityIndicator, BackHandler, Platform, Pressable, Text, View } from "react-native";
 
 import api from "@/api";
 import {
-  Choices,
-  DateTimeRow,
-  Field,
-  FormSection,
-  Input,
-  PickerButton,
-  ToggleRow,
-} from "@/components/event-form-fields";
+  type ChampDate,
+  EtapeBilletterie,
+  EtapeDateLieu,
+  EtapePresentation,
+  EtapePublication,
+} from "@/components/event-form-steps";
 import { FormScrollView } from "@/components/form-scroll-view";
 import { appToast } from "@/components/toast";
 import { useAcces, useAuth } from "@/context/auth-context";
+import { allerALOnglet, retour } from "@/navigation";
 import {
   addHours,
   buildEventFormData,
   combine,
   defaultStart,
+  ETAPES_EVENEMENT,
+  type EtapeEvenement,
+  etapeAReprendre,
   type EventForm,
   eventFormProblem,
   initialForm,
-  SUMMARY_MAX,
+  NOMBRE_ETAPES,
+  problemeEtape,
 } from "@/event-form";
-import {
-  EVENTS_ENDPOINT,
-  eventCategories,
-  eventCurrencies,
-  eventsApiErrorMessage,
-  eventStatuses,
-  formatTime,
-  type Evenement,
-} from "@/events";
+import { EVENTS_ENDPOINT, eventsApiErrorMessage, type Evenement } from "@/events";
 
 type PickerTarget = {
-  field: "start" | "end" | "doors";
+  field: ChampDate;
   mode: "date" | "time";
 } | null;
 
@@ -59,6 +55,19 @@ export default function CreateEventScreen() {
   const [doorsOpenAt, setDoorsOpenAt] = useState<Date | null>(null);
   const [activePicker, setActivePicker] = useState<PickerTarget>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [etape, setEtape] = useState<EtapeEvenement>(1);
+
+  // Après la première étape, le bouton retour d'Android revient à l'étape précédente au lieu de quitter.
+  useFocusEffect(
+    useCallback(() => {
+      if (etape === 1) return;
+      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+        setEtape((current) => (current > 1 ? ((current - 1) as EtapeEvenement) : current));
+        return true;
+      });
+      return () => subscription.remove();
+    }, [etape]),
+  );
 
   if (isRestoringSession) return null;
   if (!accessToken) {
@@ -79,6 +88,7 @@ export default function CreateEventScreen() {
     setEndsAt(null);
     setDoorsOpenAt(null);
     setActivePicker(null);
+    setEtape(1);
   };
 
   const pickImage = async () => {
@@ -128,7 +138,7 @@ export default function CreateEventScreen() {
     if (Platform.OS === "android") setActivePicker(null);
   };
 
-  const renderPicker = (field: NonNullable<PickerTarget>["field"]) =>
+  const renderPicker = (field: ChampDate) =>
     activePicker?.field === field ? (
       <View className="rounded-xl bg-slate-800 p-2">
         <DateTimePicker
@@ -151,10 +161,34 @@ export default function CreateEventScreen() {
       </View>
     ) : null;
 
+  const dates = { startsAt, endsAt, doorsOpenAt };
+
+  const allerAEtape = (suivante: EtapeEvenement) => {
+    setActivePicker(null);
+    setEtape(suivante);
+  };
+
+  const precedente = () => {
+    if (etape === 1) retour("/evenements");
+    else allerAEtape((etape - 1) as EtapeEvenement);
+  };
+
+  const continuer = () => {
+    const problem = problemeEtape(etape, form, image !== null, dates);
+    if (problem) {
+      appToast.warning(problem);
+      return;
+    }
+    if (etape < NOMBRE_ETAPES) allerAEtape((etape + 1) as EtapeEvenement);
+  };
+
   const handleCreate = async () => {
-    const problem = eventFormProblem(form, image !== null, { startsAt, endsAt, doorsOpenAt });
+    const problem = eventFormProblem(form, image !== null, dates);
     if (problem || !image || !startsAt) {
       if (problem) appToast.warning(problem);
+      // Renvoie à l'étape à reprendre (ne devrait pas arriver : chaque étape a été contrôlée).
+      const aReprendre = etapeAReprendre(form, image !== null, dates);
+      if (aReprendre) allerAEtape(aReprendre);
       return;
     }
     const formData = buildEventFormData(form, image, startsAt, { endsAt, doorsOpenAt });
@@ -173,7 +207,7 @@ export default function CreateEventScreen() {
       if (slug) {
         router.replace({ pathname: "/evenements/[slug]", params: { slug } });
       } else {
-        router.replace("/evenements");
+        allerALOnglet("/evenements");
       }
     } catch (requestError) {
       appToast.error({
@@ -191,343 +225,118 @@ export default function CreateEventScreen() {
   const disabled = isSubmitting;
 
   return (
-    <FormScrollView
-      className="flex-1 bg-slate-950"
-      contentContainerClassName="gap-5 px-6 pb-28 pt-4"
-    >
-      <View className="flex-row items-start justify-between">
-        <View className="flex-1 pr-4">
-          <Text className="text-3xl font-bold text-white">
-            Nouvel événement
-          </Text>
-          <Text className="mt-1 text-slate-300">
-            Les champs marqués * sont obligatoires.
+    <>
+      {/* Sur iPhone, glisser depuis le bord ne quitte le formulaire qu'à la première étape. */}
+      <Stack.Screen options={{ gestureEnabled: etape === 1 }} />
+      {/* Recréée à chaque étape : on repart du haut de la page. */}
+      <FormScrollView
+        key={etape}
+        className="flex-1 bg-slate-950"
+        contentContainerClassName="gap-5 px-6 pb-28 pt-4"
+      >
+        <View className="flex-row items-start justify-between">
+          <View className="flex-1 pr-4">
+            <Text className="text-3xl font-bold text-white">Nouvel événement</Text>
+            <Text className="mt-1 text-slate-300">{ETAPES_EVENEMENT[etape].aide}</Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            className="rounded-lg bg-slate-800 px-3 py-2"
+            disabled={disabled}
+            onPress={precedente}
+          >
+            <Text className="font-medium text-white">Retour</Text>
+          </Pressable>
+        </View>
+
+        <View accessibilityRole="progressbar" className="gap-2">
+          <View className="flex-row gap-2">
+            {([1, 2, 3, 4] as const).map((index) => (
+              <View
+                key={index}
+                className={`h-1.5 flex-1 rounded-full ${index <= etape ? "bg-blue-500" : "bg-slate-800"}`}
+              />
+            ))}
+          </View>
+          <Text className="text-sm font-semibold text-slate-300">
+            Étape {etape} sur {NOMBRE_ETAPES} · {ETAPES_EVENEMENT[etape].titre}
           </Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          className="rounded-lg bg-slate-800 px-3 py-2"
-          onPress={() => router.back()}
-        >
-          <Text className="font-medium text-white">Retour</Text>
-        </Pressable>
-      </View>
 
-      <FormSection title="Présentation">
-        <Field label="Titre *">
-          <Input
-            editable={!disabled}
-            maxLength={200}
-            onChangeText={(value) => setField("title", value)}
-            placeholder="Ex. Concert de fin d’année"
-            value={form.title}
-          />
-        </Field>
-        <Field label="Type *">
-          <Choices
+        {etape === 1 ? (
+          <EtapePresentation
             disabled={disabled}
-            onChange={(value) => setField("category", value)}
-            options={eventCategories}
-            value={form.category}
+            form={form}
+            image={image}
+            onPickImage={() => void pickImage()}
+            onRemoveImage={() => setImage(null)}
+            setField={setField}
           />
-        </Field>
-        <Field
-          hint={`${form.summary.length} / ${SUMMARY_MAX} · affichée sur les cartes et au partage`}
-          label="Accroche"
-        >
-          <Input
-            editable={!disabled}
-            maxLength={SUMMARY_MAX}
-            multiline
-            onChangeText={(value) => setField("summary", value)}
-            placeholder="Une ou deux phrases"
-            textAlignVertical="top"
-            value={form.summary}
-          />
-        </Field>
-        <Field hint="Markdown accepté." label="Description">
-          <Input
-            className="min-h-36"
-            editable={!disabled}
-            multiline
-            onChangeText={(value) => setField("description", value)}
-            placeholder="Texte complet de l’événement…"
-            textAlignVertical="top"
-            value={form.description}
-          />
-        </Field>
-        <Field hint="Séparés par des virgules." label="Artistes / intervenants">
-          <Input
-            editable={!disabled}
-            maxLength={300}
-            onChangeText={(value) => setField("artists", value)}
-            placeholder="Ex. Fally Ipupa, Innoss’B"
-            value={form.artists}
-          />
-        </Field>
-      </FormSection>
-
-      <FormSection title="Image *">
-        {image ? (
-          <View className="gap-3">
-            <Image
-              accessibilityIgnoresInvertColors
-              className="h-44 w-full rounded-lg"
-              resizeMode="cover"
-              source={{ uri: image.uri }}
-            />
-            <Pressable
-              accessibilityLabel="Retirer l’image"
-              accessibilityRole="button"
-              className="self-start flex-row items-center gap-2 rounded-lg bg-slate-800 px-3 py-2"
-              disabled={disabled}
-              onPress={() => setImage(null)}
-            >
-              <Trash2 color="#fda4af" size={18} />
-              <Text className="text-rose-200">Retirer</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <Text className="text-sm text-slate-400">
-            Affiche ou visuel principal. Format conseillé : 1200 × 630 px.
-          </Text>
-        )}
-        <Pressable
-          accessibilityRole="button"
-          className="flex-row items-center justify-center gap-2 rounded-lg border border-slate-700 px-4 py-3"
-          disabled={disabled}
-          onPress={() => void pickImage()}
-        >
-          <ImagePlus color="#93c5fd" size={19} />
-          <Text className="font-medium text-blue-200">
-            {image ? "Changer l’image" : "Choisir une image"}
-          </Text>
-        </Pressable>
-      </FormSection>
-
-      <FormSection title="Date et lieu">
-        <DateTimeRow
-          disabled={disabled}
-          label="Début *"
-          onPress={(mode) => setActivePicker({ field: "start", mode })}
-          value={startsAt}
-        />
-        {renderPicker("start")}
-        <DateTimeRow
-          disabled={disabled}
-          label="Fin"
-          onClear={() => setEndsAt(null)}
-          onPress={(mode) => setActivePicker({ field: "end", mode })}
-          value={endsAt}
-        />
-        {renderPicker("end")}
-        <Field label="Ouverture des portes">
-          <View className="flex-row gap-3">
-            <PickerButton
-              caption="Heure"
-              disabled={disabled}
-              onPress={() => setActivePicker({ field: "doors", mode: "time" })}
-              value={doorsOpenAt ? formatTime(doorsOpenAt) : "Choisir"}
-            />
-            {doorsOpenAt ? (
-              <Pressable
-                accessibilityLabel="Retirer l’heure d’ouverture des portes"
-                accessibilityRole="button"
-                className="justify-center px-2"
-                disabled={disabled}
-                onPress={() => setDoorsOpenAt(null)}
-              >
-                <Text className="text-sm font-medium text-rose-300">Retirer</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        </Field>
-        {renderPicker("doors")}
-        <Field label="Lieu *">
-          <Input
-            editable={!disabled}
-            maxLength={200}
-            onChangeText={(value) => setField("venue_name", value)}
-            placeholder="Ex. Salle des fêtes"
-            value={form.venue_name}
-          />
-        </Field>
-        <Field label="Adresse">
-          <Input
-            editable={!disabled}
-            maxLength={300}
-            onChangeText={(value) => setField("address", value)}
-            placeholder="Rue, numéro, commune"
-            value={form.address}
-          />
-        </Field>
-        <Field label="Ville">
-          <Input
-            editable={!disabled}
-            maxLength={100}
-            onChangeText={(value) => setField("city", value)}
-            value={form.city}
-          />
-        </Field>
-        <Field hint="Lien Google Maps ou équivalent." label="Lien de la carte">
-          <Input
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!disabled}
-            keyboardType="url"
-            onChangeText={(value) => setField("map_url", value)}
-            placeholder="https://maps.google.com/…"
-            value={form.map_url}
-          />
-        </Field>
-      </FormSection>
-
-      <FormSection title="Billetterie">
-        <Field label="Statut">
-          <Choices
-            disabled={disabled}
-            onChange={(value) => setField("status", value)}
-            options={eventStatuses}
-            value={form.status}
-          />
-        </Field>
-        <ToggleRow
-          disabled={disabled}
-          label="Entrée gratuite"
-          onValueChange={(value) => {
-            setField("is_free", value);
-            if (value) setField("price_from", "");
-          }}
-          value={form.is_free}
-        />
-        {!form.is_free ? (
-          <Field label="Prix à partir de">
-            <View className="flex-row gap-3">
-              <View className="flex-1">
-                <Input
-                  editable={!disabled}
-                  keyboardType="decimal-pad"
-                  onChangeText={(value) => setField("price_from", value)}
-                  placeholder="Ex. 15"
-                  value={form.price_from}
-                />
-              </View>
-              <View className="flex-row rounded-xl bg-slate-800 p-1">
-                {eventCurrencies.map((currency) => {
-                  const isSelected = form.currency === currency.value;
-                  return (
-                    <Pressable
-                      accessibilityRole="radio"
-                      accessibilityState={{ checked: isSelected }}
-                      className={`justify-center rounded-lg px-3 ${isSelected ? "bg-blue-600" : ""}`}
-                      disabled={disabled}
-                      key={currency.value}
-                      onPress={() => setField("currency", currency.value)}
-                    >
-                      <Text className="font-semibold text-white">
-                        {currency.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-          </Field>
         ) : null}
-        <Field label="Lien de réservation">
-          <Input
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!disabled}
-            keyboardType="url"
-            onChangeText={(value) => setField("booking_url", value)}
-            placeholder="https://…"
-            value={form.booking_url}
+        {etape === 2 ? (
+          <EtapeDateLieu
+            disabled={disabled}
+            doorsOpenAt={doorsOpenAt}
+            endsAt={endsAt}
+            form={form}
+            onClearDoors={() => setDoorsOpenAt(null)}
+            onClearEnd={() => setEndsAt(null)}
+            onPick={(field, mode) => setActivePicker({ field, mode })}
+            renderPicker={renderPicker}
+            setField={setField}
+            startsAt={startsAt}
           />
-        </Field>
-        <Field label="Texte du bouton">
-          <Input
-            editable={!disabled}
-            maxLength={40}
-            onChangeText={(value) => setField("booking_label", value)}
-            placeholder="Réserver"
-            value={form.booking_label}
+        ) : null}
+        {etape === 3 ? (
+          <EtapeBilletterie disabled={disabled} form={form} setField={setField} />
+        ) : null}
+        {etape === 4 ? (
+          <EtapePublication
+            disabled={disabled}
+            endsAt={endsAt}
+            form={form}
+            image={image}
+            onModifier={allerAEtape}
+            setField={setField}
+            startsAt={startsAt}
           />
-        </Field>
-      </FormSection>
+        ) : null}
 
-      <FormSection title="Infos pratiques">
-        <Field label="Organisateur">
-          <Input
-            editable={!disabled}
-            maxLength={200}
-            onChangeText={(value) => setField("organizer", value)}
-            value={form.organizer}
-          />
-        </Field>
-        <Field label="Téléphone de contact">
-          <Input
-            editable={!disabled}
-            keyboardType="phone-pad"
-            maxLength={40}
-            onChangeText={(value) => setField("contact_phone", value)}
-            placeholder="+243 …"
-            value={form.contact_phone}
-          />
-        </Field>
-        <Field label="E-mail de contact">
-          <Input
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!disabled}
-            keyboardType="email-address"
-            onChangeText={(value) => setField("contact_email", value)}
-            value={form.contact_email}
-          />
-        </Field>
-        <Field hint="Laisser vide si tout public." label="Âge minimum">
-          <Input
-            editable={!disabled}
-            keyboardType="number-pad"
-            maxLength={2}
-            onChangeText={(value) =>
-              setField("age_restriction", value.replace(/\D/g, ""))
-            }
-            placeholder="Ex. 18"
-            value={form.age_restriction}
-          />
-        </Field>
-      </FormSection>
-
-      <FormSection title="Publication">
-        <ToggleRow
-          description="Visible dans l’agenda public."
-          disabled={disabled}
-          label="Publié"
-          onValueChange={(value) => setField("is_published", value)}
-          value={form.is_published}
-        />
-        <ToggleRow
-          description="Mis en avant sur le site."
-          disabled={disabled}
-          label="À la une"
-          onValueChange={(value) => setField("is_featured", value)}
-          value={form.is_featured}
-        />
-      </FormSection>
-
-      <Pressable
-        accessibilityRole="button"
-        className={`items-center rounded-xl px-4 py-4 ${isSubmitting ? "bg-blue-800" : "bg-blue-600 active:bg-blue-700"}`}
-        disabled={isSubmitting}
-        onPress={() => void handleCreate()}
-      >
-        {isSubmitting ? (
-          <ActivityIndicator color="#ffffff" />
-        ) : (
-          <Text className="font-semibold text-white">Créer l’événement</Text>
-        )}
-      </Pressable>
-    </FormScrollView>
+        <View className="flex-row gap-3">
+          {etape > 1 ? (
+            <Pressable
+              accessibilityRole="button"
+              className="items-center justify-center rounded-xl border border-slate-700 px-5 py-4"
+              disabled={disabled}
+              onPress={precedente}
+            >
+              <Text className="font-semibold text-slate-200">Précédent</Text>
+            </Pressable>
+          ) : null}
+          {etape < NOMBRE_ETAPES ? (
+            <Pressable
+              accessibilityRole="button"
+              className="flex-1 items-center rounded-xl bg-blue-600 px-4 py-4 active:bg-blue-700"
+              onPress={continuer}
+            >
+              <Text className="font-semibold text-white">Continuer</Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              className={`flex-1 items-center rounded-xl px-4 py-4 ${isSubmitting ? "bg-blue-800" : "bg-blue-600 active:bg-blue-700"}`}
+              disabled={isSubmitting}
+              onPress={() => void handleCreate()}
+            >
+              {isSubmitting ? (
+                <ActivityIndicator color="#ffffff" />
+              ) : (
+                <Text className="font-semibold text-white">Créer l’événement</Text>
+              )}
+            </Pressable>
+          )}
+        </View>
+      </FormScrollView>
+    </>
   );
 }

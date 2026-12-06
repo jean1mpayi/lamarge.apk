@@ -14,6 +14,7 @@ import api from "@/api";
 import { memoriser, memoriserFiches, relire } from "@/cache-reservations";
 import { OfflineBanner } from "@/components/offline-banner";
 import { getApiErrorMessage, isOfflineApiError } from "@/components/toast";
+import { bornesDuMois, MOIS, premierDuMois } from "@/reservation-list";
 
 export type ReservationCalendarItem = {
   id: string;
@@ -27,6 +28,9 @@ export type ReservationCalendarItem = {
 type ReservationCalendarProps = {
   accessToken: string;
   refreshKey: number;
+  /** Mois affiché (premier jour), partagé avec la liste de l'écran (src/app/(tabs)/reservation.tsx). */
+  month: Date;
+  onChangeMonth: (month: Date) => void;
   /** Absent pour un compte qui ne peut pas créer de réservation : pas de bouton « Ajouter un tournage ». */
   onCreateReservation?: (shootingDate: string) => void;
   onOpenReservation: (id: string) => void;
@@ -34,20 +38,6 @@ type ReservationCalendarProps = {
 
 const MAX_SHOOTINGS_PER_DAY = 2;
 const WEEKDAYS = ["L", "M", "M", "J", "V", "S", "D"];
-const MONTHS = [
-  "janvier",
-  "février",
-  "mars",
-  "avril",
-  "mai",
-  "juin",
-  "juillet",
-  "août",
-  "septembre",
-  "octobre",
-  "novembre",
-  "décembre",
-];
 
 function toIsoDate(date: Date) {
   const pad = (value: number) => String(value).padStart(2, "0");
@@ -73,13 +63,12 @@ function formatTime(value: string) {
 export default function ReservationCalendar({
   accessToken,
   refreshKey,
+  month: visibleMonth,
+  onChangeMonth,
   onCreateReservation,
   onOpenReservation,
 }: ReservationCalendarProps) {
   const insets = useSafeAreaInsets();
-  const [visibleMonth, setVisibleMonth] = useState(
-    () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
-  );
   const year = visibleMonth.getFullYear();
   const month = visibleMonth.getMonth();
   const [reservations, setReservations] = useState<ReservationCalendarItem[]>(
@@ -105,11 +94,7 @@ export default function ReservationCalendar({
           ReservationCalendarItem[] | { results: ReservationCalendarItem[] }
         >("reservations/", {
           headers: { Authorization: `Bearer ${accessToken}` },
-          params: {
-            ordering: "date_of_shooting",
-            du: toIsoDate(new Date(year, month, 1, 12)),
-            au: toIsoDate(new Date(year, month + 1, 0, 12)),
-          },
+          params: { ordering: "date_of_shooting", ...bornesDuMois(new Date(year, month, 1)) },
         });
         const data = Array.isArray(response.data)
           ? response.data
@@ -194,9 +179,7 @@ export default function ReservationCalendar({
   const dayIsFull = dayShootings.length >= MAX_SHOOTINGS_PER_DAY;
 
   const changeMonth = (offset: number) => {
-    setVisibleMonth((currentMonth) =>
-      new Date(currentMonth.getFullYear(), currentMonth.getMonth() + offset, 1),
-    );
+    onChangeMonth(new Date(year, month + offset, 1));
   };
 
   return (
@@ -211,7 +194,7 @@ export default function ReservationCalendar({
         </Pressable>
         <View className="flex-row items-center gap-2">
           <Text className="text-lg font-bold capitalize text-white">
-            {MONTHS[month]} {year}
+            {MOIS[month]} {year}
           </Text>
           {isLoading ? <ActivityIndicator color="#60a5fa" size="small" /> : null}
         </View>
@@ -300,9 +283,7 @@ export default function ReservationCalendar({
         <Text className="text-xs text-blue-300">● Publication</Text>
         <Pressable
           className="ml-auto"
-          onPress={() =>
-            setVisibleMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1))
-          }
+          onPress={() => onChangeMonth(premierDuMois(new Date()))}
         >
           <Text className="text-xs font-semibold text-blue-300">Aujourd’hui</Text>
         </Pressable>

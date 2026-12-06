@@ -1,4 +1,4 @@
-import { router, usePathname } from "expo-router";
+import { usePathname } from "expo-router";
 import {
   Bell,
   CalendarDays,
@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth, useDroits } from "@/context/auth-context";
 import { useNotifications } from "@/context/notification-context";
+import { allerALOnglet } from "@/navigation";
 import { MENU } from "@/navigation-droits";
 
 /** Entrées du menu, chacune avec le droit qui l'affiche (lamarge/docs/PLAN_ROLES.md). */
@@ -115,7 +116,7 @@ export function AppDrawer() {
               : "Notifications"
           }
           accessibilityRole="button"
-          onPress={() => router.push("/notifications")}
+          onPress={() => allerALOnglet("/notifications")}
           style={styles.topBarButton}
         >
           <Bell color="#ffffff" size={22} strokeWidth={2} />
@@ -180,7 +181,7 @@ export function AppDrawer() {
                     key={href}
                     onPress={() => {
                       closeDrawer();
-                      router.replace(href);
+                      allerALOnglet(href);
                     }}
                     style={[styles.menuItem, isActive && styles.menuItemActive]}
                   >

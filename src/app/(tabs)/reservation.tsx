@@ -1,5 +1,7 @@
 /**
- * Écran Réservations : calendrier (vue d'ouverture) ou liste paginée, avec recherche, filtres et tri.
+ * Écran Réservations : calendrier (vue d'ouverture) ou liste paginée, avec recherche, filtres et tri. Le mois
+ * affiché est commun aux deux vues : la liste montre par défaut le mois du calendrier, sans les tournages publiés
+ * ou annulés (règles dans src/reservation-list.ts).
  * - Chargement par pages : src/use-reservation-list.ts ; filtres et paramètres : src/reservation-list.ts.
  * - Carte : src/components/reservation-card.tsx ; fenêtre des filtres : src/components/reservation-filters-modal.tsx.
  */
@@ -16,7 +18,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Search, X } from "lucide-react-native";
+import { ChevronLeft, ChevronRight, Search, X } from "lucide-react-native";
 
 import { OfflineBanner } from "@/components/offline-banner";
 import ReservationCalendar from "@/components/reservation-calendar";
@@ -26,15 +28,18 @@ import { useAcces, useAuth, useDroits } from "@/context/auth-context";
 import { usePacks } from "@/packs";
 import {
   activeFilterCount,
+  filtreParMois,
   formatDate,
   initialFilters,
   listParams,
+  moisLabel,
   optionLabel,
+  premierDuMois,
   quickStatusFilters,
   type ReservationFilters,
+  statusFilterLabel,
 } from "@/reservation-list";
 import { useReservationTypes } from "@/reservation-types";
-import { statutLabel } from "@/statuts-reservation";
 import { useReservationList } from "@/use-reservation-list";
 
 /** Sans le droit de voir les réservations (rédaction) : retour à l'accueil, sans rien demander au serveur. */
@@ -71,10 +76,12 @@ function ReservationScreenContent() {
     "calendar",
   );
   const [calendarRefreshKey, setCalendarRefreshKey] = useState(0);
+  // Mois du calendrier, repris par la liste tant qu'on ne cherche pas toutes les dates.
+  const [visibleMonth, setVisibleMonth] = useState(() => premierDuMois(new Date()));
 
   const params = useMemo(
-    () => listParams(filters, search, canSeeFinances),
-    [canSeeFinances, filters, search],
+    () => listParams(filters, search, canSeeFinances, visibleMonth),
+    [canSeeFinances, filters, search, visibleMonth],
   );
   const {
     reservations,
@@ -87,13 +94,24 @@ function ReservationScreenContent() {
     loadMore,
   } = useReservationList(accessToken, params);
   const filterCount = activeFilterCount(filters);
+  const parMois = filtreParMois(filters, search);
 
+  // Le calendrier se recharge au retour sur l'écran ; la liste aussi, et à chaque changement de filtre ou de mois.
   useFocusEffect(
     useCallback(() => {
       setCalendarRefreshKey((currentKey) => currentKey + 1);
+    }, []),
+  );
+  useFocusEffect(
+    useCallback(() => {
       void reload().finally(() => setIsLoading(false));
     }, [reload]),
   );
+
+  const changeMonth = (offset: number) =>
+    setVisibleMonth(
+      (current) => new Date(current.getFullYear(), current.getMonth() + offset, 1),
+    );
 
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (displayMode !== "list" || !hasMore) return;
@@ -251,6 +269,8 @@ function ReservationScreenContent() {
           <ReservationCalendar
             accessToken={accessToken}
             refreshKey={calendarRefreshKey}
+            month={visibleMonth}
+            onChangeMonth={setVisibleMonth}
             onCreateReservation={
               canCreate
                 ? (shootingDate) =>
@@ -265,6 +285,34 @@ function ReservationScreenContent() {
         ) : (
           <>
             <View className="gap-3 px-1">
+              {parMois ? (
+                <View className="flex-row items-center justify-between rounded-2xl border border-slate-800 bg-slate-900 p-1">
+                  <Pressable
+                    accessibilityLabel="Mois précédent"
+                    className="h-11 w-11 items-center justify-center rounded-xl active:bg-slate-800"
+                    onPress={() => changeMonth(-1)}
+                  >
+                    <ChevronLeft color="#e2e8f0" size={22} />
+                  </Pressable>
+                  <Pressable
+                    accessibilityHint="Revient au mois en cours"
+                    accessibilityRole="button"
+                    className="flex-1 items-center py-2"
+                    onPress={() => setVisibleMonth(premierDuMois(new Date()))}
+                  >
+                    <Text className="text-base font-bold capitalize text-white">
+                      {moisLabel(visibleMonth)}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityLabel="Mois suivant"
+                    className="h-11 w-11 items-center justify-center rounded-xl active:bg-slate-800"
+                    onPress={() => changeMonth(1)}
+                  >
+                    <ChevronRight color="#e2e8f0" size={22} />
+                  </Pressable>
+                </View>
+              ) : null}
               <View>
                 <Text className="text-lg font-bold text-white">Planning</Text>
                 <Text className="mt-1 text-sm text-slate-400">
@@ -272,6 +320,7 @@ function ReservationScreenContent() {
                   {reservations.length < totalCount
                     ? ` · ${reservations.length} affichées`
                     : ""}
+                  {!filters.status && !search ? " · sans les publiées ni les annulées" : ""}
                 </Text>
               </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -338,7 +387,14 @@ function ReservationScreenContent() {
                 {filters.status ? (
                   <View className="rounded-full bg-violet-500/15 px-3 py-2">
                     <Text className="text-xs font-semibold text-violet-300">
-                      {statutLabel(filters.status)}
+                      {statusFilterLabel(filters.status)}
+                    </Text>
+                  </View>
+                ) : null}
+                {filters.period === "toutes" && !filters.shootingDate ? (
+                  <View className="rounded-full bg-amber-500/15 px-3 py-2">
+                    <Text className="text-xs font-semibold text-amber-300">
+                      Toutes les dates
                     </Text>
                   </View>
                 ) : null}
@@ -354,7 +410,7 @@ function ReservationScreenContent() {
             {search ? (
               <View className="self-start rounded-full bg-cyan-500/15 px-3 py-2">
                 <Text className="text-xs font-semibold text-cyan-300">
-                  Recherche : {search}
+                  Recherche : {search} · toutes les dates
                 </Text>
               </View>
             ) : null}
@@ -381,9 +437,13 @@ function ReservationScreenContent() {
                   Aucune réservation
                 </Text>
                 <Text className="mt-2 text-center leading-5 text-slate-400">
-                  {canCreate
-                    ? "Créez votre première réservation pour démarrer votre planning."
-                    : "Les réservations apparaîtront ici dès leur enregistrement."}
+                  {parMois || filterCount > 0 || search
+                    ? `Rien pour ${parMois ? moisLabel(visibleMonth) : "ces filtres"}${
+                        !filters.status && !search ? " (hors publiées et annulées)" : ""
+                      }. Changez de mois ou de filtres.`
+                    : canCreate
+                      ? "Créez votre première réservation pour démarrer votre planning."
+                      : "Les réservations apparaîtront ici dès leur enregistrement."}
                 </Text>
                 {canCreate ? (
                   <Pressable

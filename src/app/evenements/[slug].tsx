@@ -1,5 +1,5 @@
 import * as WebBrowser from "expo-web-browser";
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
   Building2,
   CalendarDays,
@@ -27,6 +27,7 @@ import {
 
 import api from "@/api";
 import { appToast, getApiErrorMessage } from "@/components/toast";
+import { retour } from "@/navigation";
 import {
   artistList,
   categoryLabel,
@@ -190,7 +191,7 @@ export default function EventDetailScreen() {
         <Pressable
           accessibilityRole="button"
           className="rounded-lg bg-slate-800 px-3 py-2"
-          onPress={() => router.navigate("/evenements")}
+          onPress={() => retour("/evenements")}
         >
           <Text className="font-medium text-white">Retour</Text>
         </Pressable>
@@ -451,7 +452,7 @@ function Unavailable({
         <Pressable
           accessibilityRole="button"
           className="rounded-lg bg-slate-800 px-4 py-3"
-          onPress={() => router.navigate("/evenements")}
+          onPress={() => retour("/evenements")}
         >
           <Text className="font-semibold text-white">Retour</Text>
         </Pressable>

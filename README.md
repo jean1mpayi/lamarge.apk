@@ -39,13 +39,27 @@ La **rédaction** reprend les rôles du site : **Journaliste**, **Journaliste ce
 
 ## Liste des réservations par pages
 
-La liste (`src/app/reservation.tsx`, chargement dans `src/use-reservation-list.ts`, filtres dans `src/reservation-list.ts`) demande les réservations par pages de 20 (`page`, `page_size`) et charge la suite en approchant du bas, ou avec « Afficher plus » ; le compteur donne le total. Au retour sur l'écran, elle recharge ce qui était affiché (100 au plus). Un serveur plus ancien renvoie tout dans un tableau : l'app l'accepte (`src/pagination.ts`). L'accueil et le calendrier, qui n'envoient pas `page`, reçoivent toujours la liste entière.
+La liste (`src/app/(tabs)/reservation.tsx`, chargement dans `src/use-reservation-list.ts`, filtres dans `src/reservation-list.ts`) demande les réservations par pages de 20 (`page`, `page_size`) et charge la suite en approchant du bas, ou avec « Afficher plus » ; le compteur donne le total. Au retour sur l'écran, elle recharge ce qui était affiché (100 au plus). Un serveur plus ancien renvoie tout dans un tableau : l'app l'accepte (`src/pagination.ts`). L'accueil et le calendrier, qui n'envoient pas `page`, reçoivent toujours la liste entière.
+
+Par défaut, la liste montre le **mois affiché par le calendrier** (flèches au-dessus de la liste, mois commun aux deux vues ; toucher le nom du mois revient au mois en cours), du plus proche au plus lointain, **sans les tournages publiés ni annulés**. Ceux-là n'apparaissent que si on les choisit dans « Filtrer » (leur statut, ou « Tous les statuts ») ; « Période : Toutes les dates » enlève le mois. Une recherche porte sur toutes les dates et tous les statuts (on cherche souvent un ancien tournage), une date de tournage précise remplace le mois. L'app envoie `du`, `au` et `exclure_statut=publié,annulé` ; un serveur qui ne connaît pas encore `exclure_statut` (avant `lamarge/docs/PLAN_ROLES.md`, D19) l'ignore et montre aussi les publiées et annulées du mois.
 
 ## Consulter les réservations sans réseau
 
 Chaque liste (pour les filtres utilisés), chaque mois du calendrier et chaque réservation reçus du serveur sont gardés sur le téléphone. Sans réseau, la liste, le calendrier et les fiches affichent la dernière copie, avec un bandeau « Hors ligne : liste enregistrée aujourd'hui à 14:05 ». Toute réservation vue dans une liste ou le calendrier s'ouvre hors ligne, même si sa fiche n'a jamais été ouverte. Une fiche hors ligne est en lecture seule : ni « Modifier », ni changement de statut, ni ticket ; « Contacter » et « Ajouter à l'agenda » restent possibles. Au retour du réseau, l'écran se met à jour au prochain affichage.
 
 Les copies sont dans le dossier cache de l'app (privé, exclu des sauvegardes du téléphone, que le système peut vider s'il manque de place) : au plus 10 listes, 6 mois et 300 fiches. Elles sont effacées à la déconnexion, au changement de compte et si l'accès est retiré. Code : `src/cache-reservations.ts`, `src/stockage-local.ts` (`expo-file-system`, déjà fourni par Expo : pas de nouveau module natif), règles testées dans `src/hors-ligne.ts`. Sur le web, les copies vont dans le `localStorage` (`src/stockage-local.web.ts`), ce qui permet de tester en coupant le serveur Django.
+
+## Navigation et retour
+
+Les onglets (Accueil, Réservation, Articles, Transactions, Réglages, plus Événements et Notifications ouverts par le menu ou la cloche) sont dans `src/app/(tabs)/`. Les fiches, formulaires et le ticket s'empilent par-dessus (pile de `src/app/_layout.tsx`) : « Retour », le bouton retour d'Android et le geste de l'iPhone ramènent à l'écran d'où l'on vient, plus à l'accueil. Entre onglets, le retour suit l'ordre de visite (`backBehavior="history"`). Une fiche ouverte depuis une notification ou un lien garde les onglets dessous (`unstable_settings.anchor`). Pour aller à une rubrique depuis une fiche (menu latéral, après l'envoi d'un formulaire), utiliser `allerALOnglet` de `src/navigation.ts`, qui referme d'abord ce qui est empilé ; pour un bouton « Retour », `retour(repli)`.
+
+## Créer un événement en quatre étapes
+
+Le formulaire (`src/app/create/Evenement.tsx`, étapes dans `src/components/event-form-steps.tsx`) avance par étapes : 1. présentation et image, 2. date et lieu, 3. billetterie et contact (facultatif), 4. récapitulatif avec « Modifier » sur chaque ligne, publication, puis « Créer l'événement ». Chaque étape est contrôlée avant de passer à la suivante (`problemeEtape` dans `src/event-form.ts`) ; « Retour » et le bouton retour d'Android reviennent à l'étape précédente sans rien perdre.
+
+## Contacter le client sur WhatsApp Business
+
+Sur la fiche d'une réservation, « Contacter » ouvre la conversation dans **WhatsApp Business** (`com.whatsapp.w4b`) et non dans WhatsApp « Messenger », grâce au petit module Android local `modules/whatsapp-business` (lien `wa.me` envoyé à cette seule application). Si WhatsApp Business n'est pas installé, ou sur un téléphone sans ce module (iPhone, APK d'avant la 1.2.0, web), le lien s'ouvre comme avant, dans l'application choisie par le téléphone (`src/whatsapp.ts`). Le module est du code natif : il arrive avec le build 1.2.0, pas par `eas update`.
 
 ## Ajouter un tournage à l'agenda
 

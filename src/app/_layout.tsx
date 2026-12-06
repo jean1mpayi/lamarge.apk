@@ -9,19 +9,11 @@ import {
 import "../global.css";
 
 import { AppDrawer } from "@/components/app-drawer";
-import { CreateTabBar } from "@/components/create-tab-bar";
 import { ToastHost } from "@/components/toast";
 import { UpdateBanner } from "@/components/update-banner";
 import { AuthProvider, useAuth } from "@/context/auth-context";
 import { NotificationProvider } from "@/context/notification-context";
-import { type ErrorBoundaryProps, Tabs, useNavigationContainerRef } from "expo-router";
-import {
-  CalendarPlus,
-  FileText,
-  House,
-  ReceiptText,
-  Settings,
-} from "lucide-react-native";
+import { type ErrorBoundaryProps, Stack, useNavigationContainerRef } from "expo-router";
 import { useEffect } from "react";
 import {
   ActivityIndicator,
@@ -53,6 +45,9 @@ function RootLayout() {
 }
 
 export default envelopperRacine(RootLayout);
+
+// Une fiche ouverte depuis une notification ou un lien garde les onglets dessous : « retour » y ramène.
+export const unstable_settings = { anchor: "(tabs)" };
 
 /** Erreur d'affichage : écran de secours au lieu d'un écran blanc ; l'erreur part au suivi des plantages. */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
@@ -103,103 +98,20 @@ function AppContent() {
     <NotificationProvider>
       <View style={{ flex: 1 }}>
         <AppDrawer />
-        <Tabs
-          tabBar={(props) => <CreateTabBar {...props} />}
+        {/* Pile de la racine : les onglets (src/app/(tabs)/_layout.tsx), puis les fiches, formulaires et le ticket
+            empilés par-dessus ; « retour » ramène à l'écran d'où on vient. */}
+        <Stack
           screenOptions={{
             headerShown: false,
-            tabBarActiveTintColor: "#60a5fa",
-            tabBarInactiveTintColor: "#94a3b8",
-            tabBarLabelStyle: { fontSize: 12, fontWeight: "600" },
+            contentStyle: { backgroundColor: "#020617" },
           }}
         >
-            <Tabs.Screen
-              name="index"
-              options={{
-                title: "Accueil",
-                tabBarIcon: ({ color, focused }) => (
-                  <House
-                    color={color}
-                    size={22}
-                    strokeWidth={focused ? 2.5 : 2}
-                  />
-                ),
-              }}
-            />
-            <Tabs.Screen
-              name="reservation"
-              options={{
-                title: "Réservation",
-                tabBarIcon: ({ color, focused }) => (
-                  <CalendarPlus
-                    color={color}
-                    size={22}
-                    strokeWidth={focused ? 2.5 : 2}
-                  />
-                ),
-              }}
-            />
-            <Tabs.Screen name="reservation/[id]" options={{ href: null }} />
-            <Tabs.Screen
-              name="reservation/[id]/edit"
-              options={{ href: null }}
-            />
-            <Tabs.Screen
-              name="reservation/[id]/ticket"
-              options={{ href: null }}
-            />
-            <Tabs.Screen name="createReservation" options={{ href: null }} />
-            {/* Onglet de la rédaction seulement (components/create-tab-bar.tsx) ; menu latéral pour les autres. */}
-            <Tabs.Screen
-              name="articles"
-              options={{
-                title: "Articles",
-                tabBarIcon: ({ color, focused }) => (
-                  <FileText
-                    color={color}
-                    size={22}
-                    strokeWidth={focused ? 2.5 : 2}
-                  />
-                ),
-              }}
-            />
-            <Tabs.Screen name="articles/[slug]" options={{ href: null }} />
-            <Tabs.Screen name="evenements" options={{ href: null }} />
-            <Tabs.Screen name="evenements/[slug]" options={{ href: null }} />
-            <Tabs.Screen name="create/Evenement" options={{ href: null }} />
-            <Tabs.Screen name="notifications" options={{ href: null }} />
-            <Tabs.Screen name="CreateTransactionScreen" options={{ href: null }} />
-            <Tabs.Screen name="transaction/[id]" options={{ href: null }} />
-            <Tabs.Screen
-              name="transaction"
-              options={{
-                title: "Transactions",
-                tabBarIcon: ({ color, focused }) => (
-                  <ReceiptText
-                    color={color}
-                    size={22}
-                    strokeWidth={focused ? 2.5 : 2}
-                  />
-                ),
-              }}
-            />
-            <Tabs.Screen
-              name="settings"
-              options={{
-                title: "Réglages",
-                tabBarIcon: ({ color, focused }) => (
-                  <Settings
-                    color={color}
-                    size={22}
-                    strokeWidth={focused ? 2.5 : 2}
-                  />
-                ),
-              }}
-            />
-            <Tabs.Screen
-              name="login"
-              options={{ href: null, tabBarStyle: { display: "none" } }}
-            />
-        </Tabs>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen
+            name="login"
+            options={{ animation: "fade", gestureEnabled: false }}
+          />
+        </Stack>
         <ToastHost />
         <UpdateBanner />
         {!isRestoringSession && !sessionRestoreFailed && isLoadingProfil ? (

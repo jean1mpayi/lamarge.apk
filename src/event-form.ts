@@ -108,27 +108,32 @@ export function normalizedPrice(form: EventForm) {
 
 export type FormProblem = { title: string; message: string };
 
-/**
- * Premier problème qui empêche l'envoi, ou null si le formulaire peut partir. Les champs obligatoires
- * manquants sont tous cités dans un seul message.
- */
-export function eventFormProblem(
-  form: EventForm,
-  hasImage: boolean,
-  { startsAt, endsAt }: EventDates,
-): FormProblem | null {
-  const missing = [
-    !form.title.trim() && "le titre",
-    !hasImage && "l’image",
-    !startsAt && "la date de début",
-    !form.venue_name.trim() && "le lieu",
-  ].filter((item): item is string => Boolean(item));
-  if (missing.length > 0 || !startsAt) {
-    return { title: "Formulaire incomplet", message: `Ajoutez ${joinWithEt(missing)}.` };
-  }
-  if (endsAt && endsAt.getTime() < startsAt.getTime()) {
+/** Les quatre étapes de la création (src/app/create/Evenement.tsx). */
+export const ETAPES_EVENEMENT = {
+  1: { titre: "Présentation", aide: "Titre, type, texte et image." },
+  2: { titre: "Date et lieu", aide: "Quand et où se passe l’événement." },
+  3: { titre: "Billetterie et contact", aide: "Prix, réservation et organisateur. Tout est facultatif." },
+  4: { titre: "Publication", aide: "Vérifiez, puis créez l’événement." },
+} as const;
+
+export type EtapeEvenement = keyof typeof ETAPES_EVENEMENT;
+export const NOMBRE_ETAPES = 4;
+
+function manquants(items: (string | false)[]): FormProblem | null {
+  const missing = items.filter((item): item is string => Boolean(item));
+  return missing.length > 0
+    ? { title: "Formulaire incomplet", message: `Ajoutez ${joinWithEt(missing)}.` }
+    : null;
+}
+
+function problemeDates({ startsAt, endsAt }: EventDates): FormProblem | null {
+  if (startsAt && endsAt && endsAt.getTime() < startsAt.getTime()) {
     return { title: "Dates incohérentes", message: "La fin doit être après le début." };
   }
+  return null;
+}
+
+function problemePrix(form: EventForm): FormProblem | null {
   const price = normalizedPrice(form);
   if (!form.is_free && price && !pricePattern.test(price)) {
     return {
@@ -136,14 +141,17 @@ export function eventFormProblem(
       message: "Saisissez un montant positif, par ex. 15 ou 12.50.",
     };
   }
-  for (const [value, label] of [
-    [form.map_url, "Lien de la carte"],
-    [form.booking_url, "Lien de réservation"],
-  ] as const) {
-    if (value.trim() && !urlPattern.test(value.trim())) {
-      return { title: "Lien invalide", message: `${label} : commencez par https://` };
-    }
+  return null;
+}
+
+function problemeLien(value: string, label: string): FormProblem | null {
+  if (value.trim() && !urlPattern.test(value.trim())) {
+    return { title: "Lien invalide", message: `${label} : commencez par https://` };
   }
+  return null;
+}
+
+function problemeContact(form: EventForm): FormProblem | null {
   if (form.contact_email.trim() && !emailPattern.test(form.contact_email.trim())) {
     return { title: "E-mail invalide", message: "Vérifiez l’adresse e-mail de contact." };
   }
@@ -152,6 +160,72 @@ export function eventFormProblem(
     return { title: "Âge invalide", message: "Saisissez un âge minimum entre 0 et 99." };
   }
   return null;
+}
+
+/**
+ * Ce qui empêche de passer à l'étape suivante, ou null. À la dernière étape, le contrôle complet avant envoi
+ * (`eventFormProblem`).
+ */
+export function problemeEtape(
+  etape: EtapeEvenement,
+  form: EventForm,
+  hasImage: boolean,
+  dates: EventDates,
+): FormProblem | null {
+  switch (etape) {
+    case 1:
+      return manquants([!form.title.trim() && "le titre", !hasImage && "l’image"]);
+    case 2:
+      return (
+        manquants([!dates.startsAt && "la date de début", !form.venue_name.trim() && "le lieu"]) ??
+        problemeDates(dates) ??
+        problemeLien(form.map_url, "Lien de la carte")
+      );
+    case 3:
+      return (
+        problemePrix(form) ??
+        problemeLien(form.booking_url, "Lien de réservation") ??
+        problemeContact(form)
+      );
+    case 4:
+      return eventFormProblem(form, hasImage, dates);
+  }
+}
+
+/** Première étape où se trouve un problème du formulaire complet (pour y renvoyer), ou null. */
+export function etapeAReprendre(
+  form: EventForm,
+  hasImage: boolean,
+  dates: EventDates,
+): EtapeEvenement | null {
+  for (const etape of [1, 2, 3] as const) {
+    if (problemeEtape(etape, form, hasImage, dates)) return etape;
+  }
+  return null;
+}
+
+/**
+ * Premier problème qui empêche l'envoi, ou null si le formulaire peut partir. Les champs obligatoires
+ * manquants sont tous cités dans un seul message.
+ */
+export function eventFormProblem(
+  form: EventForm,
+  hasImage: boolean,
+  dates: EventDates,
+): FormProblem | null {
+  return (
+    manquants([
+      !form.title.trim() && "le titre",
+      !hasImage && "l’image",
+      !dates.startsAt && "la date de début",
+      !form.venue_name.trim() && "le lieu",
+    ]) ??
+    problemeDates(dates) ??
+    problemePrix(form) ??
+    problemeLien(form.map_url, "Lien de la carte") ??
+    problemeLien(form.booking_url, "Lien de réservation") ??
+    problemeContact(form)
+  );
 }
 
 function appendImage(formData: FormData, field: string, asset: ImagePickerAsset) {
