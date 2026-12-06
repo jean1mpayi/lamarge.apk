@@ -15,6 +15,7 @@ import {
   subscribeToAccessToken,
 } from "@/auth-storage";
 import { oublierCode } from "@/biometrie";
+import { viderCacheReservations } from "@/cache-reservations";
 import { appToast } from "@/components/toast";
 import {
   clearCachedProfil,
@@ -105,6 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         void clearCachedProfil();
         void oublierCode();
+        void viderCacheReservations();
         void clearAuthTokens();
         return;
       }
@@ -154,14 +156,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     applyProfil(null);
     setProfilLoadFailed(false);
     await clearCachedProfil();
-    // Le code des soldes mémorisé pour l'empreinte ne passe pas d'un compte à l'autre.
+    // Ni le code des soldes mémorisé pour l'empreinte, ni les réservations gardées hors ligne ne passent
+    // d'un compte à l'autre.
     await oublierCode();
+    await viderCacheReservations();
     await saveAuthTokens(newAccessToken, refreshToken);
   };
 
   const signOut = () => {
     void clearCachedProfil();
     void oublierCode();
+    void viderCacheReservations();
     void clearAuthTokens();
   };
 

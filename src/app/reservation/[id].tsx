@@ -14,7 +14,9 @@ import {
 import { agendaDisponible, ajouterALAgenda } from "@/agenda";
 import { evenementTournage } from "@/agenda-tournage";
 import api from "@/api";
-import { appToast, getApiErrorMessage } from "@/components/toast";
+import { memoriserFiches, relire } from "@/cache-reservations";
+import { OfflineBanner } from "@/components/offline-banner";
+import { appToast, getApiErrorMessage, isOfflineApiError } from "@/components/toast";
 import { useAcces, useAuth, useDroits } from "@/context/auth-context";
 import { packLabel, usePacks } from "@/packs";
 import { formatPhoneNumber, useCountries, whatsappUrl } from "@/phone";
@@ -74,6 +76,8 @@ function ReservationDetailContent() {
   const [isStatusOpen, setIsStatusOpen] = useState(false);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Hors ligne : date de la copie affichée (src/cache-reservations.ts). Rien ne peut alors être modifié.
+  const [offlineSince, setOfflineSince] = useState<string | null>(null);
 
   useEffect(() => {
     if (!accessToken || !reservationId) return;
@@ -84,9 +88,20 @@ function ReservationDetailContent() {
         headers: { Authorization: `Bearer ${accessToken}` },
       })
       .then((response) => {
-        if (isActive) setReservation(response.data);
+        if (!isActive) return;
+        setReservation(response.data);
+        setOfflineSince(null);
+        void memoriserFiches([response.data]);
       })
-      .catch(() => {
+      .catch(async (requestError: unknown) => {
+        if (isActive && isOfflineApiError(requestError)) {
+          const gardee = await relire<Reservation>("fiches", reservationId);
+          if (isActive && gardee) {
+            setReservation(gardee.data);
+            setOfflineSince(gardee.savedAt);
+            return;
+          }
+        }
         if (isActive) setError("Impossible de charger cette réservation.");
       })
       .finally(() => {
@@ -118,6 +133,7 @@ function ReservationDetailContent() {
             { headers },
           );
       setReservation(response.data);
+      void memoriserFiches([response.data]);
       setIsStatusOpen(false);
       appToast.success({ title: "Statut mis à jour" });
     } catch (requestError) {
@@ -160,7 +176,8 @@ function ReservationDetailContent() {
   }
 
   const statusLabel = statutLabel(reservation.status);
-  const allowedStatuses = statutsPermis(droits, reservation.status);
+  const isOfflineCopy = offlineSince !== null;
+  const allowedStatuses = isOfflineCopy ? [] : statutsPermis(droits, reservation.status);
   const nextStep = etapeSuivante(reservation.status);
   const typeLabel = reservationTypeLabel(
     reservation.reservation_type,
@@ -217,14 +234,14 @@ function ReservationDetailContent() {
           >
             <Text className="font-semibold text-white">Retour</Text>
           </Pressable>
-          {canEdit ? (
+          {canEdit && !isOfflineCopy ? (
             <Pressable
               className="rounded-xl bg-blue-600 px-4 py-3"
               onPress={() => router.push(`/reservation/${reservation.id}/edit`)}
             >
               <Text className="font-semibold text-white">Modifier</Text>
             </Pressable>
-          ) : canChangeStatus ? null : (
+          ) : canChangeStatus && !isOfflineCopy ? null : (
             <View className="rounded-full bg-slate-800 px-3 py-2">
               <Text className="text-xs font-semibold text-slate-300">
                 Lecture seule
@@ -232,6 +249,10 @@ function ReservationDetailContent() {
             </View>
           )}
         </View>
+
+        {offlineSince ? (
+          <OfflineBanner libelle="fiche enregistrée" savedAt={offlineSince} />
+        ) : null}
 
         <View className="rounded-3xl bg-blue-600 p-6">
           <Text className="text-sm font-medium uppercase tracking-widest text-blue-100">
@@ -257,8 +278,9 @@ function ReservationDetailContent() {
               <Text className="font-semibold text-white">Contacter</Text>
             </Pressable>
           ) : null}
-          {/* Pas de ticket pour une réservation annulée, ni sans le droit de voir les finances. */}
-          {canSeeFinances && reservation.status !== "annulé" ? (
+          {/* Pas de ticket pour une réservation annulée, sans le droit de voir les finances, ni hors ligne
+              (l'écran du ticket le demande au serveur). */}
+          {canSeeFinances && reservation.status !== "annulé" && !isOfflineCopy ? (
             <Pressable
               accessibilityRole="button"
               className="min-h-12 flex-1 flex-row items-center justify-center gap-2 rounded-xl bg-slate-800 px-4 py-3 active:bg-slate-700"

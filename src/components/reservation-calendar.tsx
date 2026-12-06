@@ -11,7 +11,9 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import api from "@/api";
-import { getApiErrorMessage } from "@/components/toast";
+import { memoriser, memoriserFiches, relire } from "@/cache-reservations";
+import { OfflineBanner } from "@/components/offline-banner";
+import { getApiErrorMessage, isOfflineApiError } from "@/components/toast";
 
 export type ReservationCalendarItem = {
   id: string;
@@ -85,10 +87,14 @@ export default function ReservationCalendar({
   );
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Hors ligne : date de la copie du mois affichée (src/cache-reservations.ts).
+  const [offlineSince, setOfflineSince] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
 
   useEffect(() => {
     let isCurrent = true;
+    const monthKey = `${year}-${String(month + 1).padStart(2, "0")}`;
 
     const loadReservations = async () => {
       setIsLoading(true);
@@ -110,9 +116,21 @@ export default function ReservationCalendar({
           : response.data.results;
         if (isCurrent) {
           setReservations(data);
+          setOfflineSince(null);
+          void memoriser("calendrier", [{ cle: monthKey, data }]);
+          void memoriserFiches(data);
         }
       } catch (requestError) {
+        if (isCurrent && isOfflineApiError(requestError)) {
+          const gardee = await relire<ReservationCalendarItem[]>("calendrier", monthKey);
+          if (isCurrent && gardee) {
+            setReservations(gardee.data);
+            setOfflineSince(gardee.savedAt);
+            return;
+          }
+        }
         if (isCurrent) {
+          setOfflineSince(null);
           setError(
             getApiErrorMessage(
               requestError,
@@ -131,7 +149,7 @@ export default function ReservationCalendar({
     return () => {
       isCurrent = false;
     };
-  }, [accessToken, month, refreshKey, year]);
+  }, [accessToken, month, refreshKey, retryKey, year]);
 
   const activeReservations = useMemo(
     () => reservations.filter((reservation) => reservation.status !== "annulé"),
@@ -290,10 +308,14 @@ export default function ReservationCalendar({
         </Pressable>
       </View>
 
+      {offlineSince ? (
+        <OfflineBanner libelle="calendrier enregistré" savedAt={offlineSince} />
+      ) : null}
+
       {error ? (
         <View className="gap-2 rounded-xl border border-rose-400/30 bg-rose-400/10 p-3">
           <Text className="text-sm text-rose-200">{error}</Text>
-          <Pressable onPress={() => setVisibleMonth(new Date(year, month, 1))}>
+          <Pressable onPress={() => setRetryKey((key) => key + 1)}>
             <Text className="font-semibold text-rose-300">Réessayer</Text>
           </Pressable>
         </View>

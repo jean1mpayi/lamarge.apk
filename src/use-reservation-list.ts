@@ -1,12 +1,14 @@
 /**
  * Chargement de la liste des réservations par pages de 20 (src/pagination.ts ; lamarge/docs/PLAN_ROLES.md D14 et
  * D15). `reload` recharge la première page, ou ce qui était déjà affiché si les filtres n'ont pas changé (retour
- * sur l'écran, rafraîchissement) ; `loadMore` ajoute la page suivante.
+ * sur l'écran, rafraîchissement) ; `loadMore` ajoute la page suivante. Hors ligne, la dernière liste reçue
+ * pour les mêmes filtres s'affiche, avec sa date (`offlineSince`, src/cache-reservations.ts).
  */
 import { isAxiosError } from "axios";
 import { useCallback, useRef, useState } from "react";
 
 import api from "@/api";
+import { memoriser, memoriserFiches, relire } from "@/cache-reservations";
 import {
   appToast,
   getApiErrorMessage,
@@ -20,6 +22,8 @@ import {
 } from "@/pagination";
 import type { ReservationListItem } from "@/reservation-list";
 
+type ListeGardee = { reservations: ReservationListItem[]; totalCount: number };
+
 /** `params` doit être mémorisé par l'écran (useMemo) : une nouvelle valeur relance le chargement. */
 export function useReservationList(
   accessToken: string | null,
@@ -30,6 +34,7 @@ export function useReservationList(
   const [hasMore, setHasMore] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [offlineSince, setOfflineSince] = useState<string | null>(null);
   const pagesLoaded = useRef(1);
   const isLoadingMoreRef = useRef(false);
   // Copie immédiate de `hasMore` : un défilement juste après la dernière page ne doit pas en demander une de trop.
@@ -64,9 +69,26 @@ export function useReservationList(
       setReservations(page.results);
       setTotalCount(page.count);
       setHasMore(page.hasMore);
+      setOfflineSince(null);
+      void memoriser<ListeGardee>("listes", [
+        { cle: queryKey, data: { reservations: page.results, totalCount: page.count } },
+      ]);
+      void memoriserFiches(page.results);
     } catch (requestError) {
       if (requestId !== requestCounter.current) return;
       setHasMore(false);
+      hasMoreRef.current = false;
+      if (isOfflineApiError(requestError)) {
+        const gardee = await relire<ListeGardee>("listes", queryKey);
+        if (requestId !== requestCounter.current) return;
+        if (gardee) {
+          setReservations(gardee.data.reservations);
+          setTotalCount(gardee.data.totalCount);
+          setOfflineSince(gardee.savedAt);
+          return;
+        }
+      }
+      setOfflineSince(null);
       const message = getApiErrorMessage(
         requestError,
         "Impossible de charger les réservations.",
@@ -97,6 +119,7 @@ export function useReservationList(
       setReservations((current) => ajouterPage(current, page.results));
       setTotalCount(page.count);
       setHasMore(page.hasMore);
+      void memoriserFiches(page.results);
     } catch (requestError) {
       if (requestId !== requestCounter.current) return;
       // Page disparue (réservations supprimées entre-temps) : la liste est complète.
@@ -118,5 +141,14 @@ export function useReservationList(
     }
   }, [accessToken, params]);
 
-  return { reservations, totalCount, hasMore, isLoadingMore, error, reload, loadMore };
+  return {
+    reservations,
+    totalCount,
+    hasMore,
+    isLoadingMore,
+    error,
+    offlineSince,
+    reload,
+    loadMore,
+  };
 }

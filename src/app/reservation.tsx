@@ -18,6 +18,7 @@ import {
 } from "react-native";
 import { Search, X } from "lucide-react-native";
 
+import { OfflineBanner } from "@/components/offline-banner";
 import ReservationCalendar from "@/components/reservation-calendar";
 import { ReservationCard } from "@/components/reservation-card";
 import { ReservationFiltersModal } from "@/components/reservation-filters-modal";
@@ -81,6 +82,7 @@ function ReservationScreenContent() {
     hasMore,
     isLoadingMore,
     error,
+    offlineSince,
     reload,
     loadMore,
   } = useReservationList(accessToken, params);
@@ -355,6 +357,10 @@ function ReservationScreenContent() {
                   Recherche : {search}
                 </Text>
               </View>
+            ) : null}
+
+            {offlineSince ? (
+              <OfflineBanner libelle="liste enregistrée" savedAt={offlineSince} />
             ) : null}
 
             {error ? (
